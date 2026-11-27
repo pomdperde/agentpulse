@@ -102,6 +102,7 @@ function renderUserBar() {
   $("#ops-btn")?.classList.toggle("hidden", !adminOnly);
   $("#settings-btn")?.classList.toggle("hidden", !adminOnly);
   $("#cleanup-btn")?.classList.toggle("hidden", !adminOnly);
+  $("#logout-top-btn")?.classList.remove("hidden");
 }
 
 function now() {
@@ -634,6 +635,7 @@ function openUserMgmt() {
 function closeUserMgmt() { umDrawer.classList.add("hidden"); umMask.classList.add("hidden"); }
 $("#user-mgmt-btn").addEventListener("click", openUserMgmt);
 $("#ops-btn").addEventListener("click", () => openOps());
+$("#logout-top-btn").addEventListener("click", doLogout);
 $("#ops-close").addEventListener("click", closeOps);
 $("#ops-refresh").addEventListener("click", refreshOps);
 $("#usermgmt-close").addEventListener("click", closeUserMgmt);
