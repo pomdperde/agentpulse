@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse · 多智能体论文雷达</title>
-<link rel="stylesheet" href="/assets/styles.css?v=12">
+<link rel="stylesheet" href="/assets/styles.css?v=13">
 </head>
 <body>
 <header class="topbar">
@@ -385,6 +385,23 @@
   <div class="drawer-body">
     <div class="model-status" id="model-status">未配置模型 Key，任务将走规则模式</div>
 
+    <div class="model-guide">
+      <h3 class="drawer-sub">填写指导</h3>
+      <ol>
+        <li><strong>模型 API Key</strong>：在所用平台的控制台创建后粘贴到这里。例如 DeepSeek 在 <code>platform.deepseek.com</code> 的「API Keys」页生成，OpenAI 在 <code>platform.openai.com</code> 生成。密钥加密保存在服务端，仅当前账号可用。</li>
+        <li><strong>接口地址</strong>：填 OpenAI 兼容的 <code>/v1</code> 基础地址，<strong>不要</strong>带上 <code>/chat/completions</code>。常见示例：
+          <ul>
+            <li>DeepSeek：<code>https://api.deepseek.com/v1</code></li>
+            <li>OpenAI：<code>https://api.openai.com/v1</code></li>
+            <li>硅基流动：<code>https://api.siliconflow.cn/v1</code></li>
+          </ul>
+        </li>
+        <li><strong>模型名</strong>：填平台的模型 ID（不是显示名称），例如 <code>deepseek-chat</code>、<code>gpt-4o-mini</code>。</li>
+        <li><strong>保存后点「测试连接」</strong>：通过后再运行任务。未配置 Key 时任务自动走规则模式，不消耗模型额度。</li>
+      </ol>
+      <p class="hint">下方数据源区：NCBI Key 可把 PubMed 请求速率从每秒 3 次提升到 10 次；联系邮箱用于 OpenAlex / Crossref 礼貌池，可降低限流概率。两者都可留空。</p>
+    </div>
+
     <h3 class="drawer-sub">模型 API</h3>
     <label class="field">
       <span>模型 API Key <em id="model-key-hint" class="tag">未配置</em></span>
@@ -474,9 +491,9 @@
   </div>
 </div>
 
-<script src="/assets/app.js?v=12"></script>
-<script src="/assets/settings.js?v=12"></script>
-<script src="/assets/user_settings.js?v=12"></script>
-<script src="/assets/ops.js?v=12"></script>
+<script src="/assets/app.js?v=13"></script>
+<script src="/assets/settings.js?v=13"></script>
+<script src="/assets/user_settings.js?v=13"></script>
+<script src="/assets/ops.js?v=13"></script>
 </body>
 </html>

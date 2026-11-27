@@ -301,3 +301,10 @@ a.primary{width:auto;min-height:36px;margin:0;padding:0 16px;text-decoration:non
 .ops-latency .ops-card{padding:10px 12px;gap:4px}
 .ops-latency .ops-card-value{font-size:19px}
 .ops-slow{margin-bottom:16px}
+
+.model-guide{margin:0 0 18px;padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--radius-md);background:var(--panel-2);font-size:13px;color:var(--muted)}
+.model-guide ol{margin:0 0 8px;padding-left:18px}
+.model-guide li{margin-bottom:6px}
+.model-guide ul{margin:4px 0 0;padding-left:18px}
+.model-guide strong{color:var(--text)}
+.model-guide code{padding:1px 5px;border-radius:5px;background:var(--control);color:var(--accent-2);font-size:12px;word-break:break-all}
