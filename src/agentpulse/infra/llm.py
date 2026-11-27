@@ -79,6 +79,10 @@ class LLMClient:
         if not self.settings.llm_enabled:
             raise LLMError("未配置 CHAT_API_KEY，无法调用模型")
 
+        # DeepSeek 等平台要求：使用 response_format=json_object 时 prompt 必须含 json 字样
+        if "json" not in f"{system}\n{user}".lower():
+            system += "\nOutput must be a single JSON object (json only)."
+
         payload = {
             "model": self.settings.chat_model,
             "messages": [
