@@ -635,9 +635,9 @@ function openUserMgmt() {
 function closeUserMgmt() { umDrawer.classList.add("hidden"); umMask.classList.add("hidden"); }
 $("#user-mgmt-btn").addEventListener("click", openUserMgmt);
 $("#ops-btn").addEventListener("click", () => openOps());
-$("#logout-top-btn").addEventListener("click", doLogout);
-$("#ops-close").addEventListener("click", closeOps);
-$("#ops-refresh").addEventListener("click", refreshOps);
+$("#logout-top-btn")?.addEventListener("click", doLogout);
+$("#ops-close").addEventListener("click", () => closeOps());
+$("#ops-refresh").addEventListener("click", () => refreshOps());
 $("#usermgmt-close").addEventListener("click", closeUserMgmt);
 umMask.addEventListener("click", closeUserMgmt);
 $("#um-search").addEventListener("input", renderUsers);
