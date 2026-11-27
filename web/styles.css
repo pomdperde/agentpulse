@@ -203,6 +203,11 @@ a.primary{width:auto;min-height:36px;margin:0;padding:0 16px;text-decoration:non
 .lock-banner{border:1px solid #5d4a1f;background:#241d0e;border-radius:var(--radius-sm);padding:10px 12px}
 .lock-banner b{display:block;font-size:13px;color:var(--warn)}
 .lock-banner span{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+.model-status{
+  border:1px solid var(--line);border-radius:var(--radius-sm);
+  padding:10px 12px;font-size:12.5px;color:var(--muted);line-height:1.5;
+}
+.model-status.ok{border-color:#1f5d4d;background:#0f211d;color:var(--accent-2)}
 .drawer-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px}
 .drawer-save{width:auto;margin:0;padding:0 22px;min-height:38px;font-size:13.5px}
 
@@ -250,3 +255,49 @@ a.primary{width:auto;min-height:36px;margin:0;padding:0 16px;text-decoration:non
 .user-status{font-size:11px;padding:1px 7px;border-radius:8px;background:#3a1a1a;color:#ff9aa8}
 .user-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .user-actions select{font-size:12px;padding:3px 6px;border-radius:4px;background:var(--bg);color:var(--text);border:1px solid var(--line)}
+
+/* ---------- 运维面板 ---------- */
+.ops-panel{margin-top:18px}
+.ops-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.ops-actions{display:flex;gap:8px}
+.ops-status{font-size:12px;color:var(--muted);margin:6px 0 14px}
+.ops-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:18px}
+.ops-card{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-md);padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.ops-card-title{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.ops-card-value{font-size:26px;font-weight:700;color:var(--text);line-height:1.1}
+.ops-card-extra{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:3px;margin-top:2px}
+.ops-card.warn{border-color:#8a6a1f;background:#1f1a0f}
+.ops-card.warn .ops-card-value{color:#ffcf6b}
+.ops-card.crit{border-color:#7a2a2a;background:#1f0f0f}
+.ops-card.crit .ops-card-value{color:#ff8a8a}
+.ops-sub{font-size:11px;color:var(--muted)}
+.ops-spark{width:100%;height:34px;color:var(--accent)}
+.ops-spark-empty{font-size:11px;color:var(--muted)}
+.ops-row{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:900px){.ops-row{grid-template-columns:1fr}}
+.ops-col h3{font-size:14px;margin:0 0 8px;color:var(--text)}
+.ops-traffic{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.ops-kv{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px 12px}
+.ops-kv span{color:var(--muted);min-width:60px}
+.ops-kv b{color:var(--text)}
+.ops-kv em{font-style:normal;color:var(--muted)}
+.ops-kv em.er{color:var(--danger)}
+.ops-bars{display:flex;align-items:flex-end;gap:4px;height:110px;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:var(--radius-sm)}
+.ops-bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+.ops-bar-total{width:70%;max-width:18px;background:var(--accent);border-radius:2px 2px 0 0;position:relative;min-height:0}
+.ops-bar-fail{position:absolute;bottom:0;left:0;right:0;background:var(--danger);border-radius:0}
+.ops-bar span{font-size:9px;color:var(--muted);margin-top:3px;white-space:nowrap}
+.ops-pod,.ops-alerts{margin-bottom:14px}
+.ops-empty{font-size:12.5px;color:var(--muted);background:var(--bg);border:1px dashed var(--line);border-radius:var(--radius-sm);padding:14px;text-align:center}
+.ops-table{width:100%;border-collapse:collapse;font-size:12px}
+.ops-table th,.ops-table td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);color:var(--text);word-break:break-word}
+.ops-table th{color:var(--muted);font-weight:600;background:var(--bg)}
+.ops-table tr.warn td{color:#ffcf6b}
+.ops-table tr.critical{background:#1f0f0f}
+.ops-table tr.critical td{color:#ff9aa8}
+.ops-table tr.ops-resolved{opacity:.55}
+.ops-resolve-btn{min-height:26px;padding:0 10px;font-size:11px}
+.ops-latency{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));margin-bottom:16px}
+.ops-latency .ops-card{padding:10px 12px;gap:4px}
+.ops-latency .ops-card-value{font-size:19px}
+.ops-slow{margin-bottom:16px}

@@ -13,7 +13,7 @@ import asyncio
 import json
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,17 @@ CREATE TABLE IF NOT EXISTS users (
     disabled        INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL,
     last_login_at   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS user_settings (
+    user_id            INTEGER PRIMARY KEY,
+    chat_api_key_enc   TEXT NOT NULL DEFAULT '',
+    chat_base_url      TEXT NOT NULL DEFAULT '',
+    chat_model         TEXT NOT NULL DEFAULT '',
+    ncbi_api_key_enc   TEXT NOT NULL DEFAULT '',
+    contact_email      TEXT NOT NULL DEFAULT '',
+    updated_at         TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS runs (
@@ -66,6 +77,30 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_run_id ON events(run_id);
 CREATE INDEX IF NOT EXISTS idx_runs_created ON runs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_user_id ON runs(user_id);
+
+CREATE TABLE IF NOT EXISTS metrics_samples (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          TEXT NOT NULL,
+    category    TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    value       REAL NOT NULL,
+    labels      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_metrics_ts ON metrics_samples(ts);
+CREATE INDEX IF NOT EXISTS idx_metrics_name ON metrics_samples(name, ts);
+
+CREATE TABLE IF NOT EXISTS alert_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts           TEXT NOT NULL,
+    level        TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    message      TEXT NOT NULL,
+    value        REAL,
+    resolved     INTEGER NOT NULL DEFAULT 0,
+    resolved_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alert_events(ts DESC);
 """
 
 # 兼容旧库：若 runs 表无 user_id 列则补上（幂等）
@@ -454,6 +489,66 @@ async def user_count() -> int:
     return await asyncio.to_thread(_user_count)
 
 
+# ---------- 用户级配置 ----------
+
+_USER_SETTING_FIELDS = (
+    "chat_api_key_enc",
+    "chat_base_url",
+    "chat_model",
+    "ncbi_api_key_enc",
+    "contact_email",
+)
+
+
+def _get_user_settings(user_id: int) -> sqlite3.Row | None:
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute("SELECT * FROM user_settings WHERE user_id = ?", (user_id,))
+        return cur.fetchone()
+
+
+def _upsert_user_settings(user_id: int, fields: dict[str, Any]) -> None:
+    with _lock:
+        conn = _get_conn()
+        existing = conn.execute(
+            "SELECT * FROM user_settings WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        merged = {
+            key: (existing[key] if existing is not None else "")
+            for key in _USER_SETTING_FIELDS
+        }
+        merged.update(
+            {key: value for key, value in fields.items() if key in _USER_SETTING_FIELDS}
+        )
+        conn.execute(
+            """INSERT OR REPLACE INTO user_settings
+               (user_id, chat_api_key_enc, chat_base_url, chat_model,
+                ncbi_api_key_enc, contact_email, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                user_id,
+                merged["chat_api_key_enc"],
+                merged["chat_base_url"],
+                merged["chat_model"],
+                merged["ncbi_api_key_enc"],
+                merged["contact_email"],
+                _now(),
+            ),
+        )
+        conn.commit()
+
+
+async def get_user_settings(user_id: int) -> dict[str, Any] | None:
+    row = await asyncio.to_thread(_get_user_settings, user_id)
+    if row is None:
+        return None
+    return {key: row[key] for key in _USER_SETTING_FIELDS}
+
+
+async def upsert_user_settings(user_id: int, **fields: Any) -> None:
+    await asyncio.to_thread(_upsert_user_settings, user_id, fields)
+
+
 async def ensure_default_admin() -> None:
     """首次启动时若无用户，创建默认管理员 admin/admin123。"""
     from agentpulse.infra.auth import hash_password
@@ -462,3 +557,202 @@ async def ensure_default_admin() -> None:
         return
     pw_hash, salt = hash_password("admin123")
     await create_user("admin", pw_hash, salt, role="admin")
+
+
+# ---------- 运维指标与告警 ----------
+
+def _insert_metric_samples(rows: list[tuple]) -> None:
+    """批量写入指标样本。rows: [(ts, category, name, value, labels_json_str), ...]"""
+    if not rows:
+        return
+    with _lock:
+        conn = _get_conn()
+        conn.executemany(
+            "INSERT INTO metrics_samples (ts, category, name, value, labels) "
+            "VALUES (?, ?, ?, ?, ?)",
+            rows,
+        )
+        conn.commit()
+
+
+def _get_metric_series(names: list[str], since_iso: str) -> list[sqlite3.Row]:
+    if not names:
+        return []
+    with _lock:
+        conn = _get_conn()
+        placeholders = ",".join("?" for _ in names)
+        cur = conn.execute(
+            f"SELECT ts, name, value, labels FROM metrics_samples "
+            f"WHERE name IN ({placeholders}) AND ts >= ? ORDER BY ts ASC",
+            (*names, since_iso),
+        )
+        return cur.fetchall()
+
+
+def _latest_metric(name: str) -> sqlite3.Row | None:
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute(
+            "SELECT ts, name, value, labels FROM metrics_samples "
+            "WHERE name = ? ORDER BY ts DESC LIMIT 1",
+            (name,),
+        )
+        return cur.fetchone()
+
+
+def _sweep_old_metrics(retention_days: int) -> int:
+    """删除超过保留期的指标样本，返回删除条数。"""
+    cutoff = (datetime.now() - timedelta(days=retention_days)).isoformat(timespec="seconds")
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute("DELETE FROM metrics_samples WHERE ts < ?", (cutoff,))
+        conn.commit()
+        return cur.rowcount
+
+
+def _list_runs_since(since_iso: str) -> list[sqlite3.Row]:
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute(
+            "SELECT * FROM runs WHERE created_at >= ? ORDER BY created_at ASC",
+            (since_iso,),
+        )
+        return cur.fetchall()
+
+
+def _insert_alert(
+    level: str, source: str, name: str, message: str, value: float | None
+) -> bool:
+    """若同一 (source, name) 已有未恢复告警则不重复插入；返回是否新插入。"""
+    with _lock:
+        conn = _get_conn()
+        existing = conn.execute(
+            "SELECT id FROM alert_events WHERE source = ? AND name = ? AND resolved = 0 "
+            "ORDER BY ts DESC LIMIT 1",
+            (source, name),
+        ).fetchone()
+        if existing is not None:
+            return False
+        conn.execute(
+            "INSERT INTO alert_events (ts, level, source, name, message, value, resolved) "
+            "VALUES (?, ?, ?, ?, ?, ?, 0)",
+            (_now(), level, source, name, message, value),
+        )
+        conn.commit()
+        return True
+
+
+def _resolve_alert(source: str, name: str) -> bool:
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute(
+            "UPDATE alert_events SET resolved = 1, resolved_at = ? "
+            "WHERE source = ? AND name = ? AND resolved = 0",
+            (_now(), source, name),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def _resolve_alert_by_id(alert_id: int) -> bool:
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute(
+            "UPDATE alert_events SET resolved = 1, resolved_at = ? WHERE id = ? AND resolved = 0",
+            (_now(), alert_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def _recent_alerts(limit: int) -> list[sqlite3.Row]:
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute(
+            "SELECT * FROM alert_events ORDER BY ts DESC LIMIT ?", (limit,)
+        )
+        return cur.fetchall()
+
+
+def _open_alert_keys() -> set[tuple[str, str]]:
+    with _lock:
+        conn = _get_conn()
+        cur = conn.execute(
+            "SELECT source, name FROM alert_events WHERE resolved = 0"
+        )
+        return {(row["source"], row["name"]) for row in cur.fetchall()}
+
+
+def _row_to_alert_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "ts": row["ts"],
+        "level": row["level"],
+        "source": row["source"],
+        "name": row["name"],
+        "message": row["message"],
+        "value": row["value"],
+        "resolved": bool(row["resolved"]),
+        "resolved_at": row["resolved_at"],
+    }
+
+
+async def insert_metric_samples(rows: list[tuple]) -> None:
+    await asyncio.to_thread(_insert_metric_samples, rows)
+
+
+async def get_metric_series(names: list[str], since_iso: str) -> list[dict[str, Any]]:
+    rows = await asyncio.to_thread(_get_metric_series, names, since_iso)
+    return [
+        {
+            "ts": row["ts"],
+            "name": row["name"],
+            "value": row["value"],
+            "labels": json.loads(row["labels"]) if row["labels"] else {},
+        }
+        for row in rows
+    ]
+
+
+async def latest_metric(name: str) -> dict[str, Any] | None:
+    row = await asyncio.to_thread(_latest_metric, name)
+    if row is None:
+        return None
+    return {
+        "ts": row["ts"],
+        "name": row["name"],
+        "value": row["value"],
+        "labels": json.loads(row["labels"]) if row["labels"] else {},
+    }
+
+
+async def sweep_old_metrics(retention_days: int) -> int:
+    return await asyncio.to_thread(_sweep_old_metrics, retention_days)
+
+
+async def list_runs_since(since_iso: str) -> list[dict[str, Any]]:
+    rows = await asyncio.to_thread(_list_runs_since, since_iso)
+    return [_row_to_run_dict(row) for row in rows]
+
+
+async def insert_alert(
+    level: str, source: str, name: str, message: str, value: float | None = None
+) -> bool:
+    return await asyncio.to_thread(_insert_alert, level, source, name, message, value)
+
+
+async def resolve_alert(source: str, name: str) -> bool:
+    return await asyncio.to_thread(_resolve_alert, source, name)
+
+
+async def resolve_alert_by_id(alert_id: int) -> bool:
+    return await asyncio.to_thread(_resolve_alert_by_id, alert_id)
+
+
+async def recent_alerts(limit: int = 50) -> list[dict[str, Any]]:
+    rows = await asyncio.to_thread(_recent_alerts, limit)
+    return [_row_to_alert_dict(row) for row in rows]
+
+
+async def open_alert_keys() -> set[tuple[str, str]]:
+    return await asyncio.to_thread(_open_alert_keys)

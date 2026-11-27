@@ -43,6 +43,19 @@ class Settings(BaseSettings):
     # 是否开放自助注册（默认关闭，公网部署时按需开启）
     allow_registration: bool = False
 
+    # 告警外发：任一渠道未配置则跳过，面板内始终记录
+    alert_feishu_webhook: str = ""
+    alert_email_to: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_ssl: bool = True
+
+    # Prometheus /metrics 抓取令牌；留空表示允许匿名抓取
+    metrics_token: str = ""
+
     @property
     def llm_enabled(self) -> bool:
         """没有 key 就直接走规则降级路径，不抛异常。"""

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse · 多智能体论文雷达</title>
-<link rel="stylesheet" href="/assets/styles.css?v=4">
+<link rel="stylesheet" href="/assets/styles.css?v=8">
 </head>
 <body>
 <header class="topbar">
@@ -18,6 +18,8 @@
   <div class="topbar-actions">
     <div id="user-bar" class="user-bar"></div>
     <button id="user-mgmt-btn" class="ghost hidden" type="button">用户管理</button>
+    <button id="ops-btn" class="ghost hidden" type="button">运维</button>
+    <button id="model-btn" class="ghost" type="button">模型配置</button>
     <button id="cleanup-btn" class="ghost" type="button" title="清理本地历史报告，保留最近 20 轮">清理记录</button>
     <button id="settings-btn" class="ghost" type="button">配置</button>
     <div class="health" id="health">检查服务中…</div>
@@ -211,6 +213,36 @@
   </div>
 </section>
 
+<section class="panel ops-panel hidden" id="ops-panel">
+  <div class="ops-head">
+    <h2>运维监控</h2>
+    <div class="ops-actions">
+      <button id="ops-refresh" class="ghost" type="button">刷新</button>
+      <button id="ops-close" class="ghost" type="button">关闭</button>
+    </div>
+  </div>
+  <div class="ops-status" id="ops-status">加载中…</div>
+  <div class="ops-cards" id="ops-sys-cards"></div>
+  <div class="ops-row">
+    <div class="ops-col">
+      <h3>任务流量</h3>
+      <div id="ops-traffic" class="ops-traffic"></div>
+      <h3>近 14 天任务量</h3>
+      <div id="ops-daily" class="ops-bars"></div>
+      <h3>任务耗时分布 <span class="hint" id="ops-latency-scope"></span></h3>
+      <div id="ops-latency" class="ops-card-grid ops-latency"></div>
+      <h3>慢任务 Top <span class="hint">按总耗时降序</span></h3>
+      <div id="ops-slow" class="ops-slow"></div>
+    </div>
+    <div class="ops-col">
+      <h3>集群 Pod <span class="hint" id="ops-pod-ns"></span></h3>
+      <div id="ops-pod" class="ops-pod"></div>
+      <h3>告警事件</h3>
+      <div id="ops-alerts" class="ops-alerts"></div>
+    </div>
+  </div>
+</section>
+
 <div class="drawer-mask hidden" id="settings-mask"></div>
 <aside class="drawer hidden" id="settings-drawer" aria-hidden="true">
   <div class="drawer-head">
@@ -340,6 +372,65 @@
   </div>
 </aside>
 
+<div class="drawer-mask hidden" id="model-mask"></div>
+<aside class="drawer hidden" id="model-drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <h2>模型配置</h2>
+      <p>仅对当前账号生效，密钥加密保存</p>
+    </div>
+    <button id="model-close" class="ghost" type="button">关闭</button>
+  </div>
+  <div class="drawer-body">
+    <div class="model-status" id="model-status">未配置模型 Key，任务将走规则模式</div>
+
+    <h3 class="drawer-sub">模型 API</h3>
+    <label class="field">
+      <span>模型 API Key <em id="model-key-hint" class="tag">未配置</em></span>
+      <div class="key-row">
+        <input id="model-key" type="password" autocomplete="off" placeholder="粘贴模型 API Key">
+        <button id="model-key-eye" class="ghost" type="button">显示</button>
+      </div>
+      <small class="hint">留空表示不修改已保存的 Key</small>
+    </label>
+    <div class="drawer-test">
+      <button id="model-key-clear" class="ghost" type="button">清除模型 Key</button>
+    </div>
+    <div class="row">
+      <label class="field">
+        <span>接口地址</span>
+        <input id="model-base" type="text" autocomplete="off" placeholder="https://api.deepseek.com/v1">
+      </label>
+      <label class="field">
+        <span>模型名</span>
+        <input id="model-name" type="text" autocomplete="off" placeholder="deepseek-v4-flash">
+      </label>
+    </div>
+    <div class="drawer-test">
+      <button id="model-test" class="ghost" type="button">测试连接</button>
+      <button id="model-save" class="primary drawer-save" type="button">保存</button>
+    </div>
+    <p id="model-toast" class="hint" aria-live="polite"></p>
+
+    <h3 class="drawer-sub">数据源</h3>
+    <label class="field">
+      <span>NCBI API Key <em id="model-ncbi-hint" class="tag">未配置</em></span>
+      <div class="key-row">
+        <input id="model-ncbi" type="password" autocomplete="off" placeholder="粘贴 NCBI API Key">
+        <button id="model-ncbi-eye" class="ghost" type="button">显示</button>
+      </div>
+    </label>
+    <div class="drawer-test">
+      <button id="model-ncbi-clear" class="ghost" type="button">清除 NCBI Key</button>
+    </div>
+    <label class="field">
+      <span>联系邮箱</span>
+      <input id="model-email" type="email" autocomplete="off" placeholder="选填，用于 OpenAlex / Crossref 礼貌池">
+    </label>
+    <p class="hint">模型 Key 未配置时任务自动走规则模式；数据源 Key 与邮箱仅影响当前账号的检索请求。</p>
+  </div>
+</aside>
+
 <div class="login-overlay hidden" id="login-overlay">
   <div class="login-card">
     <div class="login-brand">
@@ -382,7 +473,9 @@
   </div>
 </div>
 
-<script src="/assets/app.js?v=4"></script>
-<script src="/assets/settings.js?v=4"></script>
+<script src="/assets/app.js?v=8"></script>
+<script src="/assets/settings.js?v=8"></script>
+<script src="/assets/user_settings.js?v=8"></script>
+<script src="/assets/ops.js?v=8"></script>
 </body>
 </html>

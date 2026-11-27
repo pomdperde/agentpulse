@@ -71,6 +71,11 @@ def _get_secret() -> str:
     return _fallback_secret
 
 
+def get_secret() -> str:
+    """返回 JWT 签名与用户密钥加密共用的根密钥。"""
+    return _get_secret()
+
+
 def create_token(user_id: int, username: str, role: str) -> str:
     """生成 JWT access token。"""
     now = int(time.time())

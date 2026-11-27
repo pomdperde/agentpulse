@@ -14,6 +14,7 @@ const qaMode = $("#qa-mode");
 
 let stream = null;
 let currentRunId = null;
+let reportObjectUrl = null;
 
 // ---------- 鉴权 ----------
 const TOKEN_KEY = "agentpulse_token";
@@ -98,6 +99,7 @@ function renderUserBar() {
   $("#account-btn").addEventListener("click", openAccount);
   const adminOnly = u.role === "admin";
   $("#user-mgmt-btn")?.classList.toggle("hidden", !adminOnly);
+  $("#ops-btn")?.classList.toggle("hidden", !adminOnly);
   $("#settings-btn")?.classList.toggle("hidden", !adminOnly);
   $("#cleanup-btn")?.classList.toggle("hidden", !adminOnly);
 }
@@ -277,17 +279,31 @@ $("#close-report").addEventListener("click", () => {
   resultPanel.classList.add("hidden");
 });
 
-function finishRun(runId) {
-  apiFetch(`/api/runs/${runId}`)
-    .then((res) => res.json())
-    .then((data) => {
-      if (data.status !== "done" || !data.report_url) return;
-      reportFrame.src = data.report_url;
-      openReport.href = data.report_url;
-      resultPanel.classList.remove("hidden");
-      appendLog("报告已生成，可在下方查看。", "ok");
-    })
-    .catch((err) => appendLog(`读取结果失败：${err}`, "er"));
+async function loadReport(runId) {
+  // 报告接口需要 Bearer 令牌，iframe / a 标签无法携带，先用 fetch 取回再交给浏览器渲染
+  const res = await apiFetch(`/api/runs/${runId}/report`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.detail || "HTTP " + res.status);
+  }
+  const html = await res.text();
+  if (reportObjectUrl) URL.revokeObjectURL(reportObjectUrl);
+  reportObjectUrl = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  reportFrame.src = reportObjectUrl;
+  openReport.href = reportObjectUrl;
+}
+
+async function finishRun(runId) {
+  try {
+    const res = await apiFetch(`/api/runs/${runId}`);
+    const data = await res.json();
+    if (data.status !== "done" || !data.report_url) return;
+    await loadReport(runId);
+    resultPanel.classList.remove("hidden");
+    appendLog("报告已生成，可在下方查看。", "ok");
+  } catch (err) {
+    appendLog(`读取结果失败：${err}`, "er");
+  }
 }
 
 async function connectEvents(runId) {
@@ -617,6 +633,9 @@ function openUserMgmt() {
 }
 function closeUserMgmt() { umDrawer.classList.add("hidden"); umMask.classList.add("hidden"); }
 $("#user-mgmt-btn").addEventListener("click", openUserMgmt);
+$("#ops-btn").addEventListener("click", () => openOps());
+$("#ops-close").addEventListener("click", closeOps);
+$("#ops-refresh").addEventListener("click", refreshOps);
 $("#usermgmt-close").addEventListener("click", closeUserMgmt);
 umMask.addEventListener("click", closeUserMgmt);
 $("#um-search").addEventListener("input", renderUsers);
