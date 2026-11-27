@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse · 多智能体论文雷达</title>
-<link rel="stylesheet" href="/assets/styles.css">
+<link rel="stylesheet" href="/assets/styles.css?v=4">
 </head>
 <body>
 <header class="topbar">
@@ -303,7 +303,40 @@
     <p id="um-toast" class="hint" aria-live="polite"></p>
 
     <h3 class="drawer-sub">已有用户</h3>
+    <input id="um-search" type="search" placeholder="搜索用户名" autocomplete="off">
     <div id="um-list" class="user-list"></div>
+  </div>
+</aside>
+
+<div class="drawer-mask hidden" id="account-mask"></div>
+<aside class="drawer hidden" id="account-drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div>
+      <h2>修改密码</h2>
+      <p id="account-username">—</p>
+    </div>
+    <button id="account-close" class="ghost" type="button">关闭</button>
+  </div>
+  <div class="drawer-body">
+    <h3 class="drawer-sub">修改密码</h3>
+    <label class="field">
+      <span>原密码</span>
+      <input id="account-old" type="password" autocomplete="current-password">
+    </label>
+    <div class="row">
+      <label class="field">
+        <span>新密码</span>
+        <input id="account-new" type="password" autocomplete="new-password" placeholder="至少 6 位">
+      </label>
+      <label class="field">
+        <span>确认新密码</span>
+        <input id="account-new2" type="password" autocomplete="new-password">
+      </label>
+    </div>
+    <div class="drawer-actions">
+      <button id="account-save" class="primary drawer-save" type="button">保存</button>
+    </div>
+    <p id="account-toast" class="hint" aria-live="polite"></p>
   </div>
 </aside>
 
@@ -326,11 +359,30 @@
       <button id="login-submit" class="primary login-submit" type="submit">登录</button>
       <p id="login-msg" class="hint"></p>
     </form>
-    <p class="login-hint">首次启动默认管理员：<code>admin</code> / <code>admin123</code>，请登录后及时修改密码。</p>
+    <form id="register-form" class="hidden">
+      <label class="field">
+        <span>用户名</span>
+        <input id="register-username" type="text" maxlength="64" autocomplete="username" required>
+      </label>
+      <label class="field">
+        <span>密码</span>
+        <input id="register-password" type="password" maxlength="128" autocomplete="new-password" placeholder="至少 6 位" required>
+      </label>
+      <label class="field">
+        <span>确认密码</span>
+        <input id="register-password2" type="password" maxlength="128" autocomplete="new-password" required>
+      </label>
+      <button id="register-submit" class="primary login-submit" type="submit">注册并登录</button>
+      <p id="register-msg" class="hint"></p>
+    </form>
+    <div class="login-switch">
+      <button id="to-register" class="ghost login-register hidden" type="button">注册新账号</button>
+      <button id="to-login" class="link-btn hidden" type="button">已有账号？返回登录</button>
+    </div>
   </div>
 </div>
 
-<script src="/assets/app.js"></script>
-<script src="/assets/settings.js"></script>
+<script src="/assets/app.js?v=4"></script>
+<script src="/assets/settings.js?v=4"></script>
 </body>
 </html>

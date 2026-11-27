@@ -141,6 +141,12 @@ async def get_current_user(
             detail="用户不存在",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if user.get("disabled"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="账号已被停用",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user
 
 

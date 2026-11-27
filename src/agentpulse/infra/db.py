@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash   TEXT NOT NULL,
     salt            TEXT NOT NULL,
     role            TEXT NOT NULL DEFAULT 'user',
+    disabled        INTEGER NOT NULL DEFAULT 0,
     created_at      TEXT NOT NULL,
     last_login_at   TEXT
 );
@@ -70,6 +71,7 @@ CREATE INDEX IF NOT EXISTS idx_runs_user_id ON runs(user_id);
 # 兼容旧库：若 runs 表无 user_id 列则补上（幂等）
 _MIGRATIONS = [
     "ALTER TABLE runs ADD COLUMN user_id INTEGER",
+    "ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
 ]
 
 
@@ -354,7 +356,9 @@ def _get_user_by_username(username: str) -> sqlite3.Row | None:
 def _list_users() -> list[sqlite3.Row]:
     with _lock:
         conn = _get_conn()
-        cur = conn.execute("SELECT id, username, role, created_at, last_login_at FROM users ORDER BY id ASC")
+        cur = conn.execute(
+            "SELECT id, username, role, disabled, created_at, last_login_at FROM users ORDER BY id ASC"
+        )
         return cur.fetchall()
 
 
@@ -389,6 +393,7 @@ def _row_to_user_dict(row: sqlite3.Row) -> dict[str, Any]:
         "id": row["id"],
         "username": row["username"],
         "role": row["role"],
+        "disabled": bool(row["disabled"]),
         "created_at": row["created_at"],
         "last_login_at": row["last_login_at"],
     }
@@ -414,6 +419,7 @@ async def get_user_with_secret(user_id: int) -> dict[str, Any] | None:
         "password_hash": row["password_hash"],
         "salt": row["salt"],
         "role": row["role"],
+        "disabled": bool(row["disabled"]),
     }
 
 
@@ -427,6 +433,7 @@ async def get_user_by_username(username: str) -> dict[str, Any] | None:
         "password_hash": row["password_hash"],
         "salt": row["salt"],
         "role": row["role"],
+        "disabled": bool(row["disabled"]),
     }
 
 

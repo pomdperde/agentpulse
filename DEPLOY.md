@@ -450,6 +450,62 @@ cloudflared tunnel route dns agentpulse pulse.example.com
 cloudflared tunnel run agentpulse
 ```
 
+### 5.6 云端容器部署（Fly.io）
+
+仓库根目录已备好 `Dockerfile`、`fly.toml`、`docker-entrypoint.sh` 与 `.dockerignore`，可直接部署到 Fly.io 拿到公网 HTTPS 地址。
+
+设计要点：
+
+- **单机单进程**：内存态任务状态与 SQLite 缓存不允许水平扩容，部署时用 `--ha=false`，不要 `fly scale count 2`
+- **持久卷**：卷挂载到 `/data`，入口脚本把 `data/`（含 `agentpulse.db`、`settings.json`）与 `reports/` 软链过去，重新部署不丢历史
+- **可编辑安装**：项目用 `__file__` 回溯定位项目根，镜像内必须 `pip install -e .` 保持 `src` 布局
+- **健康检查**：打 `/api/health`（无鉴权），不依赖登录状态
+
+```powershell
+# 1. 安装 flyctl
+iwr https://fly.io/install.ps1 -useb | iex
+
+# 2. 登录（没有账号会自动引导注册，需绑定支付方式）
+fly auth signup
+
+# 3. 创建应用（复用仓库里的 fly.toml，不立即部署）
+fly launch --no-deploy --name agentpulse-<你的唯一后缀> --region hkg
+
+# 4. 创建持久卷，名称必须与 fly.toml 的 mounts.source 一致
+fly volumes create agentpulse_data --region hkg --size 1
+
+# 5. 写入生产密钥（必须，否则每次重启 token 全部失效）
+fly secrets set AUTH_SECRET=$(python -c "import secrets;print(secrets.token_hex(32))")
+
+# 6. 部署
+fly deploy --ha=false
+
+# 7. 查看状态 / 打开首页
+fly status
+fly open
+```
+
+访问地址形如 `https://agentpulse-<你的唯一后缀>.fly.dev`。
+
+部署后必做：
+
+- 用 `admin` / `admin123` 登录并立即改密码
+- 需要模型分析能力时执行 `fly secrets set CHAT_API_KEY=sk-xxx`（不配置则走规则模式）
+- 建议 `fly secrets set CONTACT_EMAIL=you@example.com`，OpenAlex / Crossref 限流更宽松
+
+常用运维：
+
+```bash
+fly logs                  # 实时日志
+fly status                # 机器与卷状态
+fly volumes list          # 持久卷容量
+fly scale memory 1024     # 内存不够时升到 1GB
+```
+
+规格与成本：`shared-cpu-1x / 512MB` + 1GB 卷，按量计费约 $3–4/月；空闲时机器挂起，只计存储费用。首次请求唤醒约 1 秒。
+
+注意：`hkg`（香港）对中国大陆访问相对友好，若延迟仍高可改 `nrt`（东京）或 `sin`（新加坡）后重新部署。
+
 ---
 
 ## 6. 开机自启

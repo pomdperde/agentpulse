@@ -1,0 +1,41 @@
+# fly.toml —— 部署前把 app 改成全局唯一的名称（fly launch 会自动替换）
+app = "agentpulse-demo"
+primary_region = "hkg"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PYTHONUNBUFFERED = "1"
+  DB_PATH = "/data/agentpulse.db"
+  MAX_HISTORY = "500"
+
+[http_service]
+  internal_port = 8123
+  force_https = true
+  # 空闲时挂起而非销毁：唤醒快，且不会重复冷启动
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 50
+    soft_limit = 20
+
+  # 健康检查打的是无鉴权接口，不会因为未登录而失败
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/api/health"
+
+# 持久卷：SQLite 与 reports/ 落在这里，重新部署不丢数据
+[[mounts]]
+  source = "agentpulse_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

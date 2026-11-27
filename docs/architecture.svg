@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 1400 900" preserveAspectRatio="xMidYMid meet" role="img" aria-label="AgentPulse 系统架构框图">
-  <title>AgentPulse 系统架构</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 1400 980" preserveAspectRatio="xMidYMid meet" role="img" aria-label="AgentPulse 四层架构图">
+  <title>AgentPulse 系统架构（四层分层）</title>
   <style>
     :root {
       --bg: #FFFFFF;
@@ -12,6 +12,8 @@
       --brand: #0FDC78;
       --brand-soft: #E5FFF2;
       --brand-text: #004D26;
+      --accent: #6366F1;
+      --accent-soft: #EEF0FF;
       --font-sans: "SF Pro Text", "PingFang SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
     @media (prefers-color-scheme: dark) {
@@ -25,23 +27,27 @@
         --brand: #32F08C;
         --brand-soft: #004D26;
         --brand-text: #E5FFF2;
+        --accent: #818CF8;
+        --accent-soft: #1E1B4B;
       }
     }
     .bg { fill: var(--bg); }
     svg { background: var(--bg); }
     .th { fill: var(--text); font-family: var(--font-sans); font-size: 14px; font-weight: 500; }
-    .step-title { fill: var(--text); font-family: var(--font-sans); font-size: 15px; font-weight: 600; }
+    .step-title { fill: var(--text); font-family: var(--font-sans); font-size: 14px; font-weight: 600; }
     .ts { fill: var(--text-muted); font-family: var(--font-sans); font-size: 12px; }
-    .num { fill: var(--text-muted); font-family: var(--font-sans); font-size: 12px; font-weight: 600; letter-spacing: 0.5px; }
+    .num { fill: var(--text-muted); font-family: var(--font-sans); font-size: 11px; font-weight: 600; letter-spacing: 0.5px; }
     .hero { fill: var(--text); font-family: var(--font-sans); font-size: 24px; font-weight: 600; }
     .lede { fill: var(--text-muted); font-family: var(--font-sans); font-size: 13px; }
+    .layer-label { fill: var(--text-muted); font-family: var(--font-sans); font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; }
     .node { fill: var(--surface-muted); stroke: var(--border); stroke-width: 1; }
     .brand-node { fill: var(--brand-soft); stroke: var(--brand); stroke-width: 1.5; }
-    .brand-node .th, .brand-node .ts { fill: var(--brand-text); }
+    .accent-node { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
     .boundary { fill: none; stroke: var(--border); stroke-width: 1; stroke-dasharray: 6 5; }
     .arr { fill: none; stroke: var(--text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
     .dep { fill: none; stroke: var(--text-muted); stroke-width: 1.2; stroke-dasharray: 5 5; stroke-linecap: round; }
     .cap { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+    .cap-text { fill: var(--text-muted); font-family: var(--font-sans); font-size: 11px; }
   </style>
 
   <defs>
@@ -50,158 +56,246 @@
     </marker>
   </defs>
 
-  <rect class="bg" x="0" y="0" width="1400" height="900"/>
+  <rect class="bg" x="0" y="0" width="1400" height="980"/>
 
-  <text class="hero" x="48" y="62">AgentPulse 系统架构</text>
-  <text class="lede" x="48" y="90">多 Agent 论文检索与汇总 · FastAPI 单进程 · 12 个公开数据源 · SSE 实时进度</text>
+  <!-- Header -->
+  <text class="hero" x="48" y="56">AgentPulse 系统架构</text>
+  <text class="lede" x="48" y="82">四层分层 · core / infra / pipeline / api · FastAPI 单进程 · SQLite 持久化 · JWT 多用户</text>
 
-  <path class="arr" d="M760 58 L784 58"/>
-  <text class="ts" x="792" y="62">数据流</text>
-  <path class="dep" d="M880 58 L904 58"/>
-  <text class="ts" x="912" y="62">依赖调用</text>
-  <rect class="brand-node" x="1020" y="48" width="14" height="14" rx="3"/>
-  <text class="ts" x="1042" y="62">核心编排</text>
+  <!-- Legend -->
+  <path class="arr" d="M720 50 L744 50"/>
+  <text class="ts" x="752" y="54">数据流</text>
+  <path class="dep" d="M830 50 L854 50"/>
+  <text class="ts" x="862" y="54">依赖调用</text>
+  <rect class="brand-node" x="970" y="40" width="14" height="14" rx="3"/>
+  <text class="ts" x="992" y="54">核心编排</text>
+  <rect class="accent-node" x="1080" y="40" width="14" height="14" rx="3"/>
+  <text class="ts" x="1102" y="54">鉴权 / 持久化</text>
 
-  <rect class="boundary" x="60" y="112" width="202" height="168" rx="12"/>
-  <text class="ts" x="76" y="134">入口</text>
-  <rect class="node" x="76" y="146" width="170" height="58" rx="8"/>
-  <text class="th" x="161" y="170" text-anchor="middle">Web 面板</text>
-  <text class="ts" x="161" y="190" text-anchor="middle">HTML + SSE</text>
-  <rect class="node" x="76" y="214" width="170" height="54" rx="8"/>
-  <text class="th" x="161" y="238" text-anchor="middle">命令行</text>
-  <text class="ts" x="161" y="258" text-anchor="middle">run / clean / serve</text>
+  <!-- ============ 入口 + api 层 ============ -->
+  <rect class="boundary" x="40" y="100" width="1320" height="120" rx="12"/>
+  <text class="layer-label" x="60" y="124">① 入口 &amp; api 层（api/）</text>
 
-  <rect class="node" x="330" y="140" width="350" height="120" rx="8"/>
-  <text class="th" x="350" y="170">FastAPI 接口层</text>
-  <text class="ts" x="350" y="196">/api/runs · /api/settings</text>
-  <text class="ts" x="350" y="216">SSE：/api/runs/{id}/events</text>
-  <text class="ts" x="350" y="236">asyncio 单进程 · 任务登记</text>
+  <rect class="node" x="60" y="136" width="160" height="44" rx="8"/>
+  <text class="th" x="140" y="162" text-anchor="middle">Web 面板</text>
+  <text class="ts" x="140" y="180" text-anchor="middle">HTML + SSE</text>
 
-  <rect class="brand-node" x="710" y="140" width="350" height="120" rx="8"/>
-  <text class="th" x="730" y="170">编排器 Pipeline</text>
-  <text class="ts" x="730" y="196">唯一状态 · 事件 trace</text>
-  <text class="ts" x="730" y="216">主题串行 · 并发抓取</text>
-  <text class="ts" x="730" y="236">阶段落盘 · 失败降级</text>
+  <rect class="node" x="60" y="186" width="160" height="28" rx="8"/>
+  <text class="ts" x="140" y="204" text-anchor="middle">CLI: run / clean / serve</text>
 
-  <rect class="node" x="1090" y="140" width="250" height="120" rx="8"/>
-  <text class="th" x="1110" y="170">配置中心</text>
-  <text class="ts" x="1110" y="196">模型 API · 密钥 · 邮箱</text>
-  <text class="ts" x="1110" y="216">env &gt; settings.json &gt; .env</text>
-  <text class="ts" x="1110" y="236">settings_store 统一读写</text>
+  <rect class="accent-node" x="260" y="136" width="150" height="70" rx="8"/>
+  <text class="th" x="335" y="162" text-anchor="middle">鉴权守卫</text>
+  <text class="ts" x="335" y="182" text-anchor="middle">JWT Bearer · admin/user</text>
+  <text class="ts" x="335" y="200" text-anchor="middle">get_current_user</text>
 
-  <path class="arr" d="M246 166 L330 166" marker-end="url(#arrow)"/>
-  <path class="dep" d="M330 202 L246 202" marker-end="url(#arrow)"/>
-  <rect class="cap" x="252" y="176" width="72" height="18" rx="9"/>
-  <text class="ts" x="288" y="189" text-anchor="middle">HTTP · SSE</text>
+  <rect class="node" x="450" y="136" width="430" height="70" rx="8"/>
+  <text class="th" x="470" y="162">FastAPI 路由</text>
+  <text class="ts" x="470" y="184">/api/runs · /api/auth · /api/users</text>
+  <text class="ts" x="470" y="202">/api/settings · /api/cleanup · SSE 事件流</text>
 
-  <path class="arr" d="M680 200 L710 200" marker-end="url(#arrow)"/>
-  <path class="arr" d="M1090 200 L1060 200" marker-end="url(#arrow)"/>
-  <path class="arr" d="M885 260 L885 316" marker-end="url(#arrow)"/>
-  <rect class="cap" x="895" y="278" width="40" height="18" rx="9"/>
-  <text class="ts" x="915" y="291" text-anchor="middle">调度</text>
+  <rect class="accent-node" x="920" y="136" width="420" height="70" rx="8"/>
+  <text class="th" x="940" y="162">任务登记 &amp; 实时推送</text>
+  <text class="ts" x="940" y="184">内存态 RunState（活跃任务）+ SQLite（历史持久化）</text>
+  <text class="ts" x="940" y="202">/api/runs/{id}/events 流式推送进度</text>
 
-  <rect class="boundary" x="60" y="320" width="1280" height="188" rx="12"/>
-  <text class="ts" x="76" y="346">Agent 流水线 · 编号即执行顺序</text>
+  <path class="arr" d="M220 170 L260 170" marker-end="url(#arrow)"/>
+  <path class="arr" d="M410 170 L450 170" marker-end="url(#arrow)"/>
+  <rect class="cap" x="226" y="186" width="56" height="18" rx="9"/>
+  <text class="cap-text" x="254" y="199" text-anchor="middle">Bearer</text>
 
-  <rect class="node" x="80" y="364" width="148" height="112" rx="8"/>
-  <text class="num" x="96" y="390">01</text>
-  <text class="step-title" x="96" y="416">规划</text>
-  <text class="ts" x="96" y="436">Planner</text>
-  <text class="ts" x="96" y="456">子主题 · 检索式</text>
+  <!-- ============ pipeline 层 ============ -->
+  <rect class="boundary" x="40" y="248" width="1320" height="220" rx="12"/>
+  <text class="layer-label" x="60" y="272">② 应用编排层（pipeline/）</text>
 
-  <rect class="node" x="262" y="364" width="148" height="112" rx="8"/>
-  <text class="num" x="278" y="390">02</text>
-  <text class="step-title" x="278" y="416">检索</text>
-  <text class="ts" x="278" y="436">Search</text>
-  <text class="ts" x="278" y="456">12 源并发</text>
+  <rect class="brand-node" x="60" y="286" width="170" height="166" rx="8"/>
+  <text class="th" x="145" y="314" text-anchor="middle">编排器</text>
+  <text class="step-title" x="145" y="338" text-anchor="middle">Pipeline</text>
+  <text class="ts" x="78" y="362">· 主题串行</text>
+  <text class="ts" x="78" y="380">· 阶段落盘</text>
+  <text class="ts" x="78" y="398">· 事件 trace</text>
+  <text class="ts" x="78" y="416">· 失败降级</text>
+  <text class="ts" x="78" y="434">· 并发控制</text>
 
-  <rect class="node" x="444" y="364" width="148" height="112" rx="8"/>
-  <text class="num" x="460" y="390">03</text>
-  <text class="step-title" x="460" y="416">去重打分</text>
-  <text class="ts" x="460" y="436">Curator</text>
-  <text class="ts" x="460" y="456">影响因子 · 分区</text>
+  <!-- 7 agents in a flow -->
+  <g id="agents">
+    <rect class="node" x="270" y="290" width="120" height="78" rx="8"/>
+    <text class="num" x="286" y="314">01</text>
+    <text class="step-title" x="286" y="336">规划</text>
+    <text class="ts" x="286" y="356">Planner</text>
 
-  <rect class="node" x="626" y="364" width="148" height="112" rx="8"/>
-  <text class="num" x="642" y="390">04</text>
-  <text class="step-title" x="642" y="416">逐篇精读</text>
-  <text class="ts" x="642" y="436">Analyst</text>
-  <text class="ts" x="642" y="456">问题·方法·贡献</text>
+    <rect class="node" x="410" y="290" width="120" height="78" rx="8"/>
+    <text class="num" x="426" y="314">02</text>
+    <text class="step-title" x="426" y="336">检索</text>
+    <text class="ts" x="426" y="356">Search · 并发</text>
 
-  <rect class="node" x="808" y="364" width="148" height="112" rx="8"/>
-  <text class="num" x="824" y="390">05</text>
-  <text class="step-title" x="824" y="416">归纳</text>
-  <text class="ts" x="824" y="436">Synthesizer</text>
-  <text class="ts" x="824" y="456">趋势·研究空白</text>
+    <rect class="node" x="550" y="290" width="120" height="78" rx="8"/>
+    <text class="num" x="566" y="314">03</text>
+    <text class="step-title" x="566" y="336">去重打分</text>
+    <text class="ts" x="566" y="356">Curator</text>
 
-  <rect class="node" x="990" y="364" width="148" height="112" rx="8"/>
-  <text class="num" x="1006" y="390">06</text>
-  <text class="step-title" x="1006" y="416">评审</text>
-  <text class="ts" x="1006" y="436">Critic</text>
-  <text class="ts" x="1006" y="456">评分·硬性拦截</text>
+    <rect class="node" x="690" y="290" width="120" height="78" rx="8"/>
+    <text class="num" x="706" y="314">04</text>
+    <text class="step-title" x="706" y="336">逐篇精读</text>
+    <text class="ts" x="706" y="356">Analyst</text>
 
-  <rect class="node" x="1172" y="364" width="148" height="112" rx="8"/>
-  <text class="num" x="1188" y="390">07</text>
-  <text class="step-title" x="1188" y="416">输出报告</text>
-  <text class="ts" x="1188" y="436">Writer</text>
-  <text class="ts" x="1188" y="456">Markdown + HTML</text>
+    <rect class="node" x="830" y="290" width="120" height="78" rx="8"/>
+    <text class="num" x="846" y="314">05</text>
+    <text class="step-title" x="846" y="336">归纳</text>
+    <text class="ts" x="846" y="356">Synthesizer</text>
 
-  <path class="arr" d="M228 420 L262 420" marker-end="url(#arrow)"/>
-  <path class="arr" d="M410 420 L444 420" marker-end="url(#arrow)"/>
-  <path class="arr" d="M592 420 L626 420" marker-end="url(#arrow)"/>
-  <path class="arr" d="M774 420 L808 420" marker-end="url(#arrow)"/>
-  <path class="arr" d="M956 420 L990 420" marker-end="url(#arrow)"/>
-  <path class="arr" d="M1138 420 L1172 420" marker-end="url(#arrow)"/>
+    <rect class="node" x="970" y="290" width="120" height="78" rx="8"/>
+    <text class="num" x="986" y="314">06</text>
+    <text class="step-title" x="986" y="336">评审</text>
+    <text class="ts" x="986" y="356">Critic</text>
 
-  <text class="ts" x="76" y="496">并发点：02 检索（12 源 · 4 并发） · 04 精读（6 篇/批）　　降级：无模型时逐级回退到规则模式</text>
+    <rect class="node" x="1110" y="290" width="120" height="78" rx="8"/>
+    <text class="num" x="1126" y="314">07</text>
+    <text class="step-title" x="1126" y="336">输出报告</text>
+    <text class="ts" x="1126" y="356">Writer</text>
 
-  <rect class="boundary" x="60" y="548" width="1280" height="180" rx="12"/>
-  <text class="ts" x="1324" y="574" text-anchor="end">依赖与产物 · 按阶段调用</text>
+    <path class="arr" d="M390 329 L410 329" marker-end="url(#arrow)"/>
+    <path class="arr" d="M530 329 L550 329" marker-end="url(#arrow)"/>
+    <path class="arr" d="M670 329 L690 329" marker-end="url(#arrow)"/>
+    <path class="arr" d="M810 329 L830 329" marker-end="url(#arrow)"/>
+    <path class="arr" d="M950 329 L970 329" marker-end="url(#arrow)"/>
+    <path class="arr" d="M1090 329 L1110 329" marker-end="url(#arrow)"/>
+  </g>
 
-  <rect class="node" x="76" y="588" width="370" height="110" rx="8"/>
-  <text class="th" x="96" y="616">12 个公开论文源</text>
-  <text class="ts" x="96" y="640">arXiv · OpenReview · OpenAlex · Crossref</text>
-  <text class="ts" x="96" y="660">PubMed · Europe PMC · Semantic Scholar</text>
-  <text class="ts" x="96" y="680">DOAJ · bioRxiv · HAL · Zenodo · HN</text>
+  <!-- QA and Cleanup side modules -->
+  <rect class="node" x="270" y="392" width="180" height="52" rx="8"/>
+  <text class="th" x="290" y="416">论文问答 QA</text>
+  <text class="ts" x="290" y="436">BM25 · 跨语言 · 引用</text>
 
-  <rect class="node" x="466" y="588" width="240" height="110" rx="8"/>
-  <text class="th" x="486" y="616">LLM（可选）</text>
-  <text class="ts" x="486" y="640">OpenAI 兼容接口</text>
-  <text class="ts" x="486" y="660">未配置 → 规则模式</text>
+  <rect class="node" x="470" y="392" width="180" height="52" rx="8"/>
+  <text class="th" x="490" y="416">报告清理 Cleanup</text>
+  <text class="ts" x="490" y="436">保留 N 轮 · 跳过执行中</text>
 
-  <rect class="node" x="726" y="588" width="240" height="110" rx="8"/>
-  <text class="th" x="746" y="616">领域知识</text>
-  <text class="ts" x="746" y="640">会议别名 · IF 分区</text>
-  <text class="ts" x="746" y="660">学科 12 / 87 / 199</text>
+  <rect class="node" x="670" y="392" width="200" height="52" rx="8"/>
+  <text class="th" x="690" y="416">报告渲染</text>
+  <text class="ts" x="690" y="436">render · html_report</text>
 
-  <rect class="node" x="986" y="588" width="338" height="110" rx="8"/>
-  <text class="th" x="1006" y="616">报告产物</text>
-  <text class="ts" x="1006" y="640">reports/&lt;run&gt;/ · plan · candidates</text>
-  <text class="ts" x="1006" y="660">analyses · synthesis · critique</text>
-  <text class="ts" x="1006" y="680">events.jsonl · report.md · report.html</text>
+  <rect class="node" x="890" y="392" width="170" height="52" rx="8"/>
+  <text class="th" x="910" y="416">评分</text>
+  <text class="ts" x="910" y="436">scoring.py · 去重·排序</text>
 
-  <path class="dep" d="M261 508 L261 584" marker-end="url(#arrow)"/>
-  <path class="dep" d="M586 508 L586 584" marker-end="url(#arrow)"/>
-  <path class="dep" d="M846 508 L846 584" marker-end="url(#arrow)"/>
-  <path class="arr" d="M1246 476 C 1246 528, 1155 536, 1155 584" marker-end="url(#arrow)"/>
-  <rect class="cap" x="1256" y="512" width="48" height="18" rx="9"/>
-  <text class="ts" x="1280" y="525" text-anchor="middle">落盘</text>
+  <path class="arr" d="M230 370 L270 329" marker-end="url(#arrow)"/>
+  <path class="arr" d="M230 390 L270 418" marker-end="url(#arrow)"/>
 
-  <rect class="node" x="76" y="756" width="560" height="90" rx="8"/>
-  <text class="th" x="96" y="784">运维与清理</text>
-  <text class="ts" x="96" y="808">agentpulse clean --keep 20 · 页面按钮 · POST /api/cleanup</text>
-  <text class="ts" x="96" y="828">只识别报告目录，跳过执行中任务，默认保留最近 20 轮</text>
+  <!-- ============ infra 层 ============ -->
+  <rect class="boundary" x="40" y="496" width="1320" height="140" rx="12"/>
+  <text class="layer-label" x="60" y="520">③ 基础设施层（infra/）</text>
 
-  <rect class="node" x="656" y="756" width="300" height="90" rx="8"/>
-  <text class="th" x="676" y="784">运行约束</text>
-  <text class="ts" x="676" y="808">单进程 · 历史 ≤ 12</text>
-  <text class="ts" x="676" y="828">指标缓存 6h · 并发 4</text>
+  <rect class="accent-node" x="60" y="536" width="140" height="82" rx="8"/>
+  <text class="th" x="130" y="562" text-anchor="middle">数据库</text>
+  <text class="ts" x="130" y="582" text-anchor="middle">SQLite</text>
+  <text class="ts" x="130" y="602" text-anchor="middle">runs · events</text>
+  <text class="ts" x="130" y="618" text-anchor="middle">users</text>
 
-  <rect class="node" x="976" y="756" width="348" height="90" rx="8"/>
-  <text class="th" x="996" y="784">论文问答</text>
-  <text class="ts" x="996" y="808">qa.py · BM25 · 跨语言词表</text>
-  <text class="ts" x="996" y="828">基于本轮产物回答并附带引用</text>
+  <rect class="node" x="220" y="536" width="120" height="82" rx="8"/>
+  <text class="th" x="280" y="562" text-anchor="middle">HTTP</text>
+  <text class="ts" x="280" y="582" text-anchor="middle">连接池</text>
+  <text class="ts" x="280" y="602" text-anchor="middle">重试</text>
 
-  <path class="arr" d="M1155 698 L1155 752" marker-end="url(#arrow)"/>
-  <rect class="cap" x="1165" y="714" width="40" height="18" rx="9"/>
-  <text class="ts" x="1185" y="727" text-anchor="middle">读取</text>
+  <rect class="accent-node" x="360" y="536" width="120" height="82" rx="8"/>
+  <text class="th" x="420" y="562" text-anchor="middle">鉴权</text>
+  <text class="ts" x="420" y="582" text-anchor="middle">JWT HS256</text>
+  <text class="ts" x="420" y="602" text-anchor="middle">PBKDF2</text>
+
+  <rect class="node" x="500" y="536" width="120" height="82" rx="8"/>
+  <text class="th" x="560" y="562" text-anchor="middle">数据源</text>
+  <text class="ts" x="560" y="582" text-anchor="middle">12 源抓取</text>
+  <text class="ts" x="560" y="602" text-anchor="middle">sources.py</text>
+
+  <rect class="node" x="640" y="536" width="120" height="82" rx="8"/>
+  <text class="th" x="700" y="562" text-anchor="middle">指标</text>
+  <text class="ts" x="700" y="582" text-anchor="middle">影响因子</text>
+  <text class="ts" x="700" y="602" text-anchor="middle">6h 缓存</text>
+
+  <rect class="node" x="780" y="536" width="120" height="82" rx="8"/>
+  <text class="th" x="840" y="562" text-anchor="middle">LLM</text>
+  <text class="ts" x="840" y="582" text-anchor="middle">OpenAI 兼容</text>
+  <text class="ts" x="840" y="602" text-anchor="middle">可选</text>
+
+  <rect class="node" x="920" y="536" width="120" height="82" rx="8"/>
+  <text class="th" x="980" y="562" text-anchor="middle">追踪</text>
+  <text class="ts" x="980" y="582" text-anchor="middle">trace.py</text>
+  <text class="ts" x="980" y="602" text-anchor="middle">事件日志</text>
+
+  <rect class="node" x="1060" y="536" width="280" height="82" rx="8"/>
+  <text class="th" x="1200" y="562" text-anchor="middle">离线语料</text>
+  <text class="ts" x="1200" y="582" text-anchor="middle">providers/offline.py</text>
+  <text class="ts" x="1200" y="602" text-anchor="middle">演示数据 · fixtures</text>
+
+  <!-- ============ core 层 ============ -->
+  <rect class="boundary" x="40" y="664" width="1320" height="92" rx="12"/>
+  <text class="layer-label" x="60" y="688">④ 领域核心层（core/）</text>
+
+  <rect class="node" x="60" y="702" width="200" height="42" rx="8"/>
+  <text class="th" x="160" y="728" text-anchor="middle">config · settings_store</text>
+
+  <rect class="node" x="280" y="702" width="180" height="42" rx="8"/>
+  <text class="th" x="370" y="728" text-anchor="middle">models（数据模型）</text>
+
+  <rect class="node" x="480" y="702" width="200" height="42" rx="8"/>
+  <text class="th" x="580" y="728" text-anchor="middle">taxonomy（学科体系）</text>
+
+  <rect class="node" x="700" y="702" width="200" height="42" rx="8"/>
+  <text class="th" x="800" y="728" text-anchor="middle">venues（会议/期刊）</text>
+
+  <!-- ============ 外部与存储 ============ -->
+  <rect class="boundary" x="40" y="784" width="1320" height="170" rx="12"/>
+  <text class="layer-label" x="60" y="808">外部依赖 &amp; 持久化存储</text>
+
+  <rect class="node" x="60" y="824" width="380" height="110" rx="8"/>
+  <text class="th" x="80" y="850">12 个公开论文源</text>
+  <text class="ts" x="80" y="872">arXiv · OpenReview · OpenAlex · Crossref</text>
+  <text class="ts" x="80" y="890">PubMed · Europe PMC · Semantic Scholar</text>
+  <text class="ts" x="80" y="908">DOAJ · bioRxiv · HAL · Zenodo · HN</text>
+
+  <rect class="node" x="460" y="824" width="200" height="110" rx="8"/>
+  <text class="th" x="480" y="850">LLM API</text>
+  <text class="ts" x="480" y="872">OpenAI 兼容接口</text>
+  <text class="ts" x="480" y="890">未配置 → 规则模式</text>
+  <text class="ts" x="480" y="908">模型 60% + 规则 40%</text>
+
+  <rect class="accent-node" x="680" y="824" width="220" height="110" rx="8"/>
+  <text class="th" x="700" y="850">SQLite 数据库</text>
+  <text class="ts" x="700" y="872">data/agentpulse.db</text>
+  <text class="ts" x="700" y="890">任务历史 · 事件流</text>
+  <text class="ts" x="700" y="908">用户表 · 重启可恢复</text>
+
+  <rect class="node" x="920" y="824" width="200" height="110" rx="8"/>
+  <text class="th" x="940" y="850">配置文件</text>
+  <text class="ts" x="940" y="872">data/settings.json</text>
+  <text class="ts" x="940" y="890">.env · 环境变量</text>
+  <text class="ts" x="940" y="908">env &gt; json &gt; .env</text>
+
+  <rect class="node" x="1140" y="824" width="200" height="110" rx="8"/>
+  <text class="th" x="1160" y="850">报告产物</text>
+  <text class="ts" x="1160" y="872">reports/&lt;run&gt;/</text>
+  <text class="ts" x="1160" y="890">report.md · report.html</text>
+  <text class="ts" x="1160" y="908">events.jsonl · 阶段 JSON</text>
+
+  <!-- 跨层依赖箭头 -->
+  <path class="arr" d="M140 206 L140 244" marker-end="url(#arrow)"/>
+  <path class="arr" d="M660 206 L660 244" marker-end="url(#arrow)"/>
+  <path class="arr" d="M1130 206 L1130 244" marker-end="url(#arrow)"/>
+
+  <path class="dep" d="M145 452 L145 492" marker-end="url(#arrow)"/>
+  <path class="dep" d="M560 452 L560 492" marker-end="url(#arrow)"/>
+  <path class="dep" d="M840 452 L840 492" marker-end="url(#arrow)"/>
+
+  <path class="dep" d="M700 618 L700 660" marker-end="url(#arrow)"/>
+
+  <path class="arr" d="M130 618 L130 660" marker-end="url(#arrow)"/>
+  <path class="arr" d="M130 618 L130 780" marker-end="url(#arrow)"/>
+  <rect class="cap" x="138" y="700" width="48" height="18" rx="9"/>
+  <text class="cap-text" x="162" y="713" text-anchor="middle">读写</text>
+
+  <path class="dep" d="M280 577 L250 824" marker-end="url(#arrow)"/>
+  <path class="dep" d="M840 577 L560 824" marker-end="url(#arrow)"/>
+
+  <path class="arr" d="M1170 368 C 1260 368, 1260 800, 1240 824" marker-end="url(#arrow)"/>
+  <rect class="cap" x="1248" y="760" width="40" height="18" rx="9"/>
+  <text class="cap-text" x="1268" y="773" text-anchor="middle">落盘</text>
 </svg>

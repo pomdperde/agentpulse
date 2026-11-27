@@ -82,8 +82,7 @@ async function bootstrapAuth() {
     if (!res.ok) throw new Error("invalid");
     const user = await res.json();
     setCurrentUser(user);
-    renderUserBar();
-    hideLogin();
+    enterApp();
   } catch {
     clearAuth();
     showLogin();
@@ -94,8 +93,9 @@ function renderUserBar() {
   const u = getCurrentUser();
   const bar = $("#user-bar");
   if (!u || !bar) return;
-  bar.innerHTML = `<span class="user-name">${u.username}</span><span class="user-role ${u.role}">${u.role === "admin" ? "管理员" : "用户"}</span><button id="logout-btn" class="link-btn">退出</button>`;
+  bar.innerHTML = `<span class="user-name">${u.username}</span><span class="user-role ${u.role}">${u.role === "admin" ? "管理员" : "用户"}</span><button id="account-btn" class="link-btn">修改密码</button><button id="logout-btn" class="link-btn">退出</button>`;
   $("#logout-btn").addEventListener("click", doLogout);
+  $("#account-btn").addEventListener("click", openAccount);
   const adminOnly = u.role === "admin";
   $("#user-mgmt-btn")?.classList.toggle("hidden", !adminOnly);
   $("#settings-btn")?.classList.toggle("hidden", !adminOnly);
@@ -493,63 +493,133 @@ cleanupBtn.addEventListener("click", async () => {
 // ---------- 用户管理 ----------
 const umDrawer = $("#usermgmt-drawer");
 const umMask = $("#usermgmt-mask");
+let umUsers = [];
 function umToast(text, kind) {
   const t = $("#um-toast");
   t.textContent = text || "";
   t.className = "hint" + (kind ? " " + kind : "");
 }
+function fmtTime(value) {
+  return value ? String(value).replace("T", " ").slice(0, 16) : "—";
+}
+async function putUser(id, payload) {
+  const res = await apiFetch(`/api/users/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "HTTP " + res.status);
+  return data;
+}
+function renderUsers() {
+  const list = $("#um-list");
+  const me = getCurrentUser();
+  const keyword = ($("#um-search").value || "").trim().toLowerCase();
+  const items = umUsers.filter((u) => !keyword || u.username.toLowerCase().includes(keyword));
+  list.innerHTML = "";
+  if (!items.length) {
+    list.innerHTML = `<p class="hint">没有匹配的用户</p>`;
+    return;
+  }
+  items.forEach((u) => {
+    const row = document.createElement("div");
+    row.className = "user-row" + (u.disabled ? " off" : "");
+    const isSelf = u.id === me.id;
+    row.innerHTML = `
+      <div class="user-main">
+        <div class="user-info">
+          <b>${u.username}</b>
+          <span class="user-role ${u.role}">${u.role === "admin" ? "管理员" : "用户"}</span>
+          ${isSelf ? "<span class='tag'>当前</span>" : ""}
+          ${u.disabled ? "<span class='user-status off'>已停用</span>" : ""}
+        </div>
+        <div class="user-meta">创建 ${fmtTime(u.created_at)} · 上次登录 ${fmtTime(u.last_login_at)}</div>
+      </div>
+      <div class="user-actions">
+        ${isSelf ? "" : `<select class="um-role-sel" data-id="${u.id}"><option value="user"${u.role === "user" ? " selected" : ""}>用户</option><option value="admin"${u.role === "admin" ? " selected" : ""}>管理员</option></select>
+        <button class="ghost um-toggle" data-id="${u.id}" data-disabled="${u.disabled ? 1 : 0}">${u.disabled ? "启用" : "停用"}</button>
+        <button class="ghost um-reset" data-id="${u.id}">改密</button>
+        <button class="ghost um-del" data-id="${u.id}">删除</button>`}
+      </div>`;
+    list.appendChild(row);
+  });
+  list.querySelectorAll(".um-role-sel").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const prev = umUsers.find((u) => u.id === Number(sel.dataset.id));
+      try {
+        await putUser(sel.dataset.id, { role: sel.value });
+        umToast("角色已更新", "ok");
+        loadUsers();
+      } catch (e) {
+        if (prev) sel.value = prev.role;
+        umToast(e.message, "er");
+      }
+    });
+  });
+  list.querySelectorAll(".um-toggle").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const disable = btn.dataset.disabled !== "1";
+      if (disable && !confirm("停用后该用户将立即无法登录，确定停用？")) return;
+      try {
+        await putUser(btn.dataset.id, { disabled: disable });
+        umToast(disable ? "账号已停用" : "账号已启用", "ok");
+        loadUsers();
+      } catch (e) {
+        umToast(e.message, "er");
+      }
+    });
+  });
+  list.querySelectorAll(".um-reset").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const np = prompt("输入新密码（至少 6 位）：");
+      if (!np) return;
+      try {
+        await putUser(btn.dataset.id, { password: np });
+        umToast("密码已重置", "ok");
+      } catch (e) {
+        umToast(e.message, "er");
+      }
+    });
+  });
+  list.querySelectorAll(".um-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!confirm("确定删除该用户？其历史任务仍保留。")) return;
+      try {
+        const res = await apiFetch(`/api/users/${btn.dataset.id}`, { method: "DELETE" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || "HTTP " + res.status);
+        umToast("已删除", "ok");
+        loadUsers();
+      } catch (e) {
+        umToast(e.message, "er");
+      }
+    });
+  });
+}
 async function loadUsers() {
   try {
     const res = await apiFetch("/api/users");
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const data = await res.json();
-    const list = $("#um-list");
-    const me = getCurrentUser();
-    list.innerHTML = "";
-    (data.items || []).forEach((u) => {
-      const row = document.createElement("div");
-      row.className = "user-row";
-      const isSelf = u.id === me.id;
-      row.innerHTML = `
-        <div class="user-info"><b>${u.username}</b><span class="user-role ${u.role}">${u.role === "admin" ? "管理员" : "用户"}</span>${isSelf ? "<span class='tag'>当前</span>" : ""}</div>
-        <div class="user-actions">
-          ${!isSelf ? `<select class="um-role-sel" data-id="${u.id}"><option value="user"${u.role==="user"?" selected":""}>用户</option><option value="admin"${u.role==="admin"?" selected":""}>管理员</option></select>
-          <button class="ghost um-reset" data-id="${u.id}">改密</button>
-          <button class="ghost um-del" data-id="${u.id}">删除</button>` : ""}
-        </div>`;
-      list.appendChild(row);
-    });
-    list.querySelectorAll(".um-role-sel").forEach((sel) => {
-      sel.addEventListener("change", async () => {
-        const id = sel.dataset.id;
-        try { await apiFetch(`/api/users/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role: sel.value }) }); umToast("角色已更新", "ok"); loadUsers(); }
-        catch (e) { umToast(e.message, "er"); }
-      });
-    });
-    list.querySelectorAll(".um-reset").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const id = btn.dataset.id;
-        const np = prompt("输入新密码（至少 6 位）：");
-        if (!np) return;
-        try { await apiFetch(`/api/users/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: np }) }); umToast("密码已重置", "ok"); }
-        catch (e) { umToast(e.message, "er"); }
-      });
-    });
-    list.querySelectorAll(".um-del").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!confirm("确定删除该用户？其历史任务仍保留。")) return;
-        const id = btn.dataset.id;
-        try { await apiFetch(`/api/users/${id}`, { method: "DELETE" }); umToast("已删除", "ok"); loadUsers(); }
-        catch (e) { umToast(e.message, "er"); }
-      });
-    });
-  } catch (e) { umToast(e.message, "er"); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "HTTP " + res.status);
+    umUsers = data.items || [];
+    renderUsers();
+  } catch (e) {
+    umToast(e.message, "er");
+  }
 }
-function openUserMgmt() { umDrawer.classList.remove("hidden"); umMask.classList.remove("hidden"); loadUsers(); }
+function openUserMgmt() {
+  umToast("");
+  $("#um-search").value = "";
+  umDrawer.classList.remove("hidden");
+  umMask.classList.remove("hidden");
+  loadUsers();
+}
 function closeUserMgmt() { umDrawer.classList.add("hidden"); umMask.classList.add("hidden"); }
 $("#user-mgmt-btn").addEventListener("click", openUserMgmt);
 $("#usermgmt-close").addEventListener("click", closeUserMgmt);
 umMask.addEventListener("click", closeUserMgmt);
+$("#um-search").addEventListener("input", renderUsers);
 $("#um-create").addEventListener("click", async () => {
   const username = $("#um-username").value.trim();
   const password = $("#um-password").value;
@@ -564,7 +634,106 @@ $("#um-create").addEventListener("click", async () => {
   } catch (e) { umToast(e.message, "er"); }
 });
 
-// ---------- 登录表单 ----------
+// ---------- 我的账户 ----------
+const accountDrawer = $("#account-drawer");
+const accountMask = $("#account-mask");
+function accountToast(text, kind) {
+  const t = $("#account-toast");
+  t.textContent = text || "";
+  t.className = "hint" + (kind ? " " + kind : "");
+}
+function openAccount() {
+  const u = getCurrentUser();
+  $("#account-username").textContent = u
+    ? `${u.username} · ${u.role === "admin" ? "管理员" : "普通用户"}`
+    : "—";
+  $("#account-old").value = "";
+  $("#account-new").value = "";
+  $("#account-new2").value = "";
+  accountToast("");
+  accountDrawer.classList.remove("hidden");
+  accountMask.classList.remove("hidden");
+}
+function closeAccount() {
+  accountDrawer.classList.add("hidden");
+  accountMask.classList.add("hidden");
+}
+$("#account-close").addEventListener("click", closeAccount);
+accountMask.addEventListener("click", closeAccount);
+$("#account-save").addEventListener("click", async () => {
+  const oldPw = $("#account-old").value;
+  const newPw = $("#account-new").value;
+  const newPw2 = $("#account-new2").value;
+  if (!oldPw) return accountToast("请输入原密码", "er");
+  if (newPw.length < 6) return accountToast("新密码至少 6 位", "er");
+  if (newPw !== newPw2) return accountToast("两次输入的新密码不一致", "er");
+  const btn = $("#account-save");
+  btn.disabled = true;
+  try {
+    const res = await apiFetch("/api/auth/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ old_password: oldPw, new_password: newPw }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || "HTTP " + res.status);
+    accountToast("密码已更新", "ok");
+    $("#account-old").value = "";
+    $("#account-new").value = "";
+    $("#account-new2").value = "";
+  } catch (e) {
+    accountToast(e.message, "er");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- 登录 / 注册表单 ----------
+let allowRegistration = false;
+function showLoginMode() {
+  $("#login-form").classList.remove("hidden");
+  $("#register-form").classList.add("hidden");
+  $("#to-login").classList.add("hidden");
+  $("#to-register").classList.toggle("hidden", !allowRegistration);
+}
+function showRegisterMode() {
+  if (!allowRegistration) return;
+  $("#login-form").classList.add("hidden");
+  $("#register-form").classList.remove("hidden");
+  $("#to-register").classList.add("hidden");
+  $("#to-login").classList.remove("hidden");
+  $("#register-msg").textContent = "";
+}
+async function loadAuthConfig() {
+  try {
+    const res = await fetch("/api/auth/config");
+    const data = await res.json();
+    allowRegistration = !!data.allow_registration;
+  } catch {
+    allowRegistration = false;
+  }
+  showLoginMode();
+}
+async function doRegister(username, password) {
+  const res = await fetch("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+  setToken(data.token);
+  setCurrentUser(data.user);
+  return data.user;
+}
+function enterApp() {
+  renderUserBar();
+  hideLogin();
+  checkHealth();
+  loadSubfields(false);
+}
+$("#to-register").addEventListener("click", showRegisterMode);
+$("#to-login").addEventListener("click", showLoginMode);
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = $("#login-submit");
@@ -573,11 +742,44 @@ $("#login-form").addEventListener("submit", async (e) => {
   msg.textContent = "登录中…";
   msg.className = "";
   try {
-    const user = await doLogin($("#login-username").value, $("#login-password").value);
-    renderUserBar();
-    hideLogin();
-    checkHealth();
-    loadSubfields(false);
+    await doLogin($("#login-username").value, $("#login-password").value);
+    enterApp();
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.className = "err";
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("#register-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("#register-submit");
+  const msg = $("#register-msg");
+  const username = $("#register-username").value.trim();
+  const password = $("#register-password").value;
+  if (!/^[A-Za-z0-9_\-\u4e00-\u9fff]{2,64}$/.test(username)) {
+    msg.textContent = "用户名需 2-64 位，仅支持中文、字母、数字、下划线和中划线";
+    msg.className = "err";
+    return;
+  }
+  if (password.length < 6) {
+    msg.textContent = "密码至少 6 位";
+    msg.className = "err";
+    return;
+  }
+  if (password !== $("#register-password2").value) {
+    msg.textContent = "两次输入的密码不一致";
+    msg.className = "err";
+    return;
+  }
+  btn.disabled = true;
+  msg.textContent = "注册中…";
+  msg.className = "";
+  try {
+    await doRegister(username, password);
+    $("#register-password").value = "";
+    $("#register-password2").value = "";
+    enterApp();
   } catch (err) {
     msg.textContent = err.message;
     msg.className = "err";
@@ -587,4 +789,5 @@ $("#login-form").addEventListener("submit", async (e) => {
 });
 
 // ---------- 启动 ----------
+loadAuthConfig();
 bootstrapAuth();

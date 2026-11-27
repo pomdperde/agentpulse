@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from agentpulse.core import settings_store
+from agentpulse.core.config import Settings
 from agentpulse.infra import auth, db
 from agentpulse.pipeline import cleanup, qa
 from agentpulse.infra.http import HttpClient, HttpError
@@ -78,6 +79,16 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_\-\u4e00-\u9fff]+$")
+    password: str = Field(min_length=6, max_length=128)
+
+
+class ChangePasswordRequest(BaseModel):
+    old_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 class CreateUserRequest(BaseModel):
     username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_\-\u4e00-\u9fff]+$")
     password: str = Field(min_length=6, max_length=128)
@@ -87,6 +98,7 @@ class CreateUserRequest(BaseModel):
 class UpdateUserRequest(BaseModel):
     role: str | None = Field(default=None, pattern=r"^(admin|user)$")
     password: str | None = Field(default=None, min_length=6, max_length=128)
+    disabled: bool | None = None
 
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
@@ -691,6 +703,12 @@ async def health() -> JSONResponse:
 
 # ---------- 鉴权 ----------
 
+@app.get("/api/auth/config")
+async def auth_config() -> JSONResponse:
+    """公开配置：登录页据此决定是否展示注册入口。"""
+    return JSONResponse({"allow_registration": bool(Settings().allow_registration)})
+
+
 @app.post("/api/auth/login")
 async def login(payload: LoginRequest) -> JSONResponse:
     user = await db.get_user_by_username(payload.username.strip())
@@ -698,6 +716,8 @@ async def login(payload: LoginRequest) -> JSONResponse:
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     if not auth.verify_password(payload.password, user["password_hash"], user["salt"]):
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+    if user.get("disabled"):
+        raise HTTPException(status_code=403, detail="账号已被停用，请联系管理员")
     token = auth.create_token(user["id"], user["username"], user["role"])
     await db.update_user(user["id"], last_login_at=db._now())
     return JSONResponse(
@@ -707,9 +727,41 @@ async def login(payload: LoginRequest) -> JSONResponse:
                 "id": user["id"],
                 "username": user["username"],
                 "role": user["role"],
+                "disabled": bool(user.get("disabled")),
             },
         }
     )
+
+
+@app.post("/api/auth/register")
+async def register(payload: RegisterRequest) -> JSONResponse:
+    if not Settings().allow_registration:
+        raise HTTPException(status_code=403, detail="当前未开放注册，请联系管理员创建账号")
+    username = payload.username.strip()
+    if await db.get_user_by_username(username) is not None:
+        raise HTTPException(status_code=409, detail="用户名已存在")
+    pw_hash, salt = auth.hash_password(payload.password)
+    uid = await db.create_user(username, pw_hash, salt, role="user")
+    await db.update_user(uid, last_login_at=db._now())
+    user = await db.get_user(uid)
+    token = auth.create_token(user["id"], user["username"], user["role"])
+    return JSONResponse({"token": token, "user": user}, status_code=201)
+
+
+@app.post("/api/auth/password")
+async def change_password(
+    payload: ChangePasswordRequest, user: dict = Depends(auth.get_current_user)
+) -> JSONResponse:
+    record = await db.get_user_with_secret(user["id"])
+    if record is None:
+        raise HTTPException(status_code=401, detail="用户不存在")
+    if not auth.verify_password(payload.old_password, record["password_hash"], record["salt"]):
+        raise HTTPException(status_code=400, detail="原密码不正确")
+    if payload.old_password == payload.new_password:
+        raise HTTPException(status_code=400, detail="新密码不能与原密码相同")
+    pw_hash, salt = auth.hash_password(payload.new_password)
+    await db.update_user(user["id"], password_hash=pw_hash, salt=salt)
+    return JSONResponse({"ok": True})
 
 
 @app.get("/api/auth/me")
@@ -718,6 +770,20 @@ async def me(user: dict = Depends(auth.get_current_user)) -> JSONResponse:
 
 
 # ---------- 用户管理（管理员） ----------
+
+async def _ensure_not_last_admin(target: dict, removing_admin: bool) -> None:
+    """阻止移除最后一个可用管理员（改角色/停用/删除时校验）。"""
+    if not removing_admin:
+        return
+    users = await db.list_users()
+    remaining = sum(
+        1
+        for u in users
+        if u["role"] == "admin" and not u["disabled"] and u["id"] != target["id"]
+    )
+    if remaining == 0:
+        raise HTTPException(status_code=400, detail="至少需要保留一个可用的管理员")
+
 
 @app.get("/api/users")
 async def list_users(user: dict = Depends(auth.require_admin)) -> JSONResponse:
@@ -746,13 +812,25 @@ async def update_user(
     target = await db.get_user(user_id)
     if target is None:
         raise HTTPException(status_code=404, detail="用户不存在")
+    if user_id == user["id"] and (payload.role is not None or payload.disabled is not None):
+        raise HTTPException(status_code=400, detail="不能修改自己的角色或停用自己")
     fields: dict = {}
     if payload.role is not None:
         fields["role"] = payload.role
+    if payload.disabled is not None:
+        fields["disabled"] = 1 if payload.disabled else 0
     if payload.password is not None:
         pw_hash, salt = auth.hash_password(payload.password)
         fields["password_hash"] = pw_hash
         fields["salt"] = salt
+
+    loses_admin = (
+        target["role"] == "admin"
+        and not target["disabled"]
+        and (fields.get("role", "admin") != "admin" or bool(fields.get("disabled", 0)))
+    )
+    await _ensure_not_last_admin(target, loses_admin)
+
     if fields:
         await db.update_user(user_id, **fields)
     return JSONResponse(await db.get_user(user_id))
@@ -767,13 +845,16 @@ async def delete_user(
     target = await db.get_user(user_id)
     if target is None:
         raise HTTPException(status_code=404, detail="用户不存在")
+    await _ensure_not_last_admin(
+        target, target["role"] == "admin" and not target["disabled"]
+    )
     await db.delete_user(user_id)
     return JSONResponse({"ok": True})
 
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(WEB_DIR / "index.html")
+    return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")

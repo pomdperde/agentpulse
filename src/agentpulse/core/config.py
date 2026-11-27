@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # 鉴权
     auth_secret: str = ""
     token_expire_days: int = 7
+    # 是否开放自助注册（默认关闭，公网部署时按需开启）
+    allow_registration: bool = False
 
     @property
     def llm_enabled(self) -> bool:
