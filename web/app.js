@@ -671,6 +671,7 @@ function openAccount() {
   $("#account-old").value = "";
   $("#account-new").value = "";
   $("#account-new2").value = "";
+  $("#account-pw-hint").textContent = "";
   accountToast("");
   accountDrawer.classList.remove("hidden");
   accountMask.classList.remove("hidden");
@@ -698,15 +699,45 @@ $("#account-save").addEventListener("click", async () => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || "HTTP " + res.status);
-    accountToast("密码已更新", "ok");
-    $("#account-old").value = "";
-    $("#account-new").value = "";
-    $("#account-new2").value = "";
+    accountToast("密码已更新，请重新登录", "ok");
+    // 改密后所有旧会话已失效，退出并回到登录页
+    setTimeout(() => {
+      closeAccount();
+      doLogout();
+    }, 1200);
   } catch (e) {
     accountToast(e.message, "er");
   } finally {
     btn.disabled = false;
   }
+});
+
+// ---------- 密码强度与一致性即时提示 ----------
+function pwStrength(pw) {
+  let score = 0;
+  if (pw.length >= 8) score++;
+  if (pw.length >= 12) score++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
+  if (/\d/.test(pw)) score++;
+  if (/[^A-Za-z0-9]/.test(pw)) score++;
+  const level = score <= 2 ? "弱" : score <= 3 ? "中" : "强";
+  return `密码强度：${level}`;
+}
+function updatePwHint() {
+  const pw = $("#account-new").value;
+  const pw2 = $("#account-new2").value;
+  const parts = [];
+  if (pw) parts.push(pwStrength(pw));
+  if (pw && pw2) parts.push(pw === pw2 ? "两次输入一致" : "两次输入不一致");
+  $("#account-pw-hint").textContent = parts.join(" · ");
+}
+$("#account-new").addEventListener("input", updatePwHint);
+$("#account-new2").addEventListener("input", updatePwHint);
+
+// ---------- 忘记密码 ----------
+$("#forgot-pw").addEventListener("click", () => {
+  $("#login-msg").textContent =
+    "忘记密码请联系管理员在「用户管理」中重置；若管理员也无法登录，可由运维用 scripts/reset-password.py 在服务器上重置。";
 });
 
 // ---------- 登录 / 注册表单 ----------

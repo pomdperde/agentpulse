@@ -76,7 +76,16 @@ def get_secret() -> str:
     return _get_secret()
 
 
-def create_token(user_id: int, username: str, role: str) -> str:
+def _pw_fingerprint(password_hash: str) -> str:
+    """密码指纹：写入 JWT，改密后旧 token 立即失效。"""
+    return hmac.new(
+        _get_secret().encode("utf-8"),
+        f"pwd:{password_hash}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:16]
+
+
+def create_token(user_id: int, username: str, role: str, password_hash: str = "") -> str:
     """生成 JWT access token。"""
     now = int(time.time())
     expire_days = Settings().token_expire_days or DEFAULT_TOKEN_EXPIRE_DAYS
@@ -87,6 +96,8 @@ def create_token(user_id: int, username: str, role: str) -> str:
         "iat": now,
         "exp": now + expire_days * 86400,
     }
+    if password_hash:
+        payload["pwd"] = _pw_fingerprint(password_hash)
     header = {"alg": "HS256", "typ": "JWT"}
     secret = _get_secret().encode("utf-8")
     header_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode())
@@ -150,6 +161,14 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="账号已被停用",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    # 密码指纹校验：改密/重置密码后，所有旧 token 失效
+    record = await db.get_user_with_secret(user_id)
+    if record is None or payload.get("pwd") != _pw_fingerprint(record["password_hash"]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="登录状态已失效，请重新登录",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return user

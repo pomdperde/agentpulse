@@ -745,7 +745,7 @@ async def login(payload: LoginRequest) -> JSONResponse:
         raise HTTPException(status_code=401, detail="用户名或密码错误")
     if user.get("disabled"):
         raise HTTPException(status_code=403, detail="账号已被停用，请联系管理员")
-    token = auth.create_token(user["id"], user["username"], user["role"])
+    token = auth.create_token(user["id"], user["username"], user["role"], user["password_hash"])
     await db.update_user(user["id"], last_login_at=db._now())
     return JSONResponse(
         {
@@ -771,7 +771,7 @@ async def register(payload: RegisterRequest) -> JSONResponse:
     uid = await db.create_user(username, pw_hash, salt, role="user")
     await db.update_user(uid, last_login_at=db._now())
     user = await db.get_user(uid)
-    token = auth.create_token(user["id"], user["username"], user["role"])
+    token = auth.create_token(user["id"], user["username"], user["role"], pw_hash)
     return JSONResponse({"token": token, "user": user}, status_code=201)
 
 
