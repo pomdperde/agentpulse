@@ -52,7 +52,7 @@ def heuristic_analysis(paper: Paper) -> Analysis:
 class AnalystAgent(Agent):
     name = "analyst"
 
-    def __init__(self, *args: object, batch_size: int = 6, **kwargs: object):
+    def __init__(self, *args: object, batch_size: int = 10, **kwargs: object):
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self.batch_size = batch_size
         self._sem = asyncio.Semaphore(self.settings.max_concurrency)
