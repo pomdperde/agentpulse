@@ -4,12 +4,15 @@ import asyncio
 import json
 import math
 import re
-from collections import Counter
+import threading
+import time
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from agentpulse.core.config import Settings
+from agentpulse.infra.embeddings import EmbeddingClient, EmbeddingError, cosine_similarity
 from agentpulse.infra.llm import LLMClient
 
 _ASCII = re.compile(r"[a-z0-9][a-z0-9.\-+#]*")
@@ -96,6 +99,101 @@ class Passage:
     text: str
     uids: list[str] = field(default_factory=list)
     terms: Counter = field(default_factory=Counter)
+
+
+@dataclass
+class RunCorpus:
+    """一轮任务的可检索语料：片段、索引、BM25 统计量与（可选）向量。
+
+    按 run 缓存，避免每次问答都重读 JSON、重新分词与重算文档频率。
+    """
+
+    passages: list[Passage]
+    index: dict[str, dict]
+    analyses: list[dict]
+    doc_freq: Counter
+    avg_len: float
+    sig: tuple
+    embed_model: str = ""
+    embeddings: dict[str, list[float]] | None = None  # None=未加载；dict=已加载（含空）
+    embed_error: str = ""
+
+
+# run_dir(str) -> 语料缓存；按 run 加锁，避免并发请求重复构建/重复向量化
+_CORPUS_CACHE: dict[str, RunCorpus] = {}
+_CORPUS_LOCKS: dict[str, asyncio.Lock] = {}
+_LOCKS_GUARD = __import__("threading").Lock()
+# 向量化失败后的短暂冷却，避免每个问题都去打一次必失败的上游
+_EMBED_COOLDOWN: dict[str, float] = {}
+_EMBED_COOLDOWN_SECONDS = 60.0
+
+
+def _corpus_lock(key: str) -> asyncio.Lock:
+    with _LOCKS_GUARD:
+        lock = _CORPUS_LOCKS.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _CORPUS_LOCKS[key] = lock
+        return lock
+
+
+def clear_cache(run_dir: Path | None = None) -> None:
+    """测试用：清空语料缓存。不传 run_dir 则清空全部。"""
+    with _LOCKS_GUARD:
+        if run_dir is None:
+            _CORPUS_CACHE.clear()
+            _EMBED_COOLDOWN.clear()
+        else:
+            _CORPUS_CACHE.pop(str(run_dir), None)
+
+
+_SOURCE_FILES = ("candidates.json", "analyses.json", "synthesis.json")
+
+
+def _source_signature(run_dir: Path) -> tuple:
+    """源文件的 (mtime_ns, size) 指纹，用于缓存失效判定。"""
+    sig: list[tuple] = []
+    for name in _SOURCE_FILES:
+        path = run_dir / name
+        try:
+            stat = path.stat()
+            sig.append((name, stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            sig.append((name, 0, 0))
+    return tuple(sig)
+
+
+def _build_corpus(run_dir: Path) -> RunCorpus:
+    passages = build_passages(run_dir)
+    index = _paper_index(run_dir)
+    analyses = _load_analyses(run_dir)
+    doc_freq: Counter = Counter()
+    total_len = 0
+    for passage in passages:
+        total_len += sum(passage.terms.values())
+        for term in set(passage.terms):
+            doc_freq[term] += 1
+    avg_len = total_len / len(passages) if passages else 1.0
+    return RunCorpus(
+        passages=passages,
+        index=index,
+        analyses=analyses,
+        doc_freq=doc_freq,
+        avg_len=avg_len,
+        sig=_source_signature(run_dir),
+    )
+
+
+def _get_corpus(run_dir: Path) -> RunCorpus:
+    """命中缓存且源文件未变则复用，否则重建。向量是否就绪由 _ensure_embeddings 决定。"""
+    key = str(run_dir)
+    cached = _CORPUS_CACHE.get(key)
+    sig = _source_signature(run_dir)
+    if cached is not None and cached.sig == sig:
+        return cached
+    corpus = _build_corpus(run_dir)
+    _CORPUS_CACHE[key] = corpus
+    return corpus
 
 
 def _tokenize(text: str) -> list[str]:
@@ -202,8 +300,14 @@ def retrieve(
     passages: list[Passage],
     top_k: int = MAX_PASSAGES,
     extra_terms: list[str] | None = None,
+    *,
+    doc_freq: Counter | None = None,
+    avg_len: float | None = None,
 ) -> list[tuple[float, Passage]]:
-    """BM25 打分 + 片段类型权重：精读结论优先于宽泛的主题归纳。"""
+    """BM25 打分 + 片段类型权重：精读结论优先于宽泛的主题归纳。
+
+    doc_freq / avg_len 可由 RunCorpus 预计算后传入，避免每次问答重算语料统计量。
+    """
     query_terms = Counter(_tokenize(question))
     lowered = (question or "").lower()
     for zh, english in _QUERY_EXPANSIONS.items():
@@ -216,13 +320,16 @@ def retrieve(
     if not query_terms or not passages:
         return []
 
-    doc_freq: Counter = Counter()
-    for passage in passages:
-        for term in set(passage.terms):
-            doc_freq[term] += 1
+    if doc_freq is None:
+        doc_freq = Counter()
+        for passage in passages:
+            for term in set(passage.terms):
+                doc_freq[term] += 1
+    if avg_len is None:
+        total = len(passages)
+        avg_len = sum(sum(p.terms.values()) for p in passages) / total or 1.0
 
     total = len(passages)
-    avg_len = sum(sum(p.terms.values()) for p in passages) / total or 1.0
     k1, b = 1.2, 0.75
     bonuses = {"精读": 1.15, "摘要": 1.0, "主题": 0.8}
 
@@ -241,6 +348,153 @@ def retrieve(
 
     scored.sort(key=lambda item: item[0], reverse=True)
     return scored[:top_k]
+
+
+_RRF_K = 60
+_EMBED_FILE = "embeddings.json"
+
+
+def _embed_text(passage: Passage) -> str:
+    return f"{passage.title}\n{passage.text}"
+
+
+def _rrf_fuse(
+    bm25: list[tuple[float, Passage]], dense: list[tuple[float, Passage]]
+) -> list[tuple[float, Passage]]:
+    """倒数排名融合：对两路排序各自的名次取倒数相加，参数无关、抗尺度差异。"""
+    scores: dict[str, float] = defaultdict(float)
+    by_key: dict[str, Passage] = {}
+    for ranked in (bm25, dense):
+        for rank, (_, passage) in enumerate(ranked):
+            scores[passage.key] += 1.0 / (_RRF_K + rank + 1)
+            by_key[passage.key] = passage
+    fused = [(score, by_key[key]) for key, score in scores.items()]
+    fused.sort(key=lambda item: item[0], reverse=True)
+    return fused
+
+
+def _load_persisted_embeddings(
+    run_dir: Path, corpus: RunCorpus, model: str
+) -> dict[str, list[float]] | None:
+    """从 run_dir/embeddings.json 载入片段向量；模型或源文件指纹不符则失效。"""
+    data = _load_json(run_dir / _EMBED_FILE)
+    if not isinstance(data, dict):
+        return None
+    if data.get("model") != model:
+        return None
+    if tuple(data.get("sig") or ()) != corpus.sig:
+        return None
+    vectors = data.get("vectors")
+    if not isinstance(vectors, dict):
+        return None
+    keys = {p.key for p in corpus.passages}
+    if not keys or not keys.issubset(vectors.keys()):
+        return None
+    return {k: list(v) for k, v in vectors.items() if k in keys and isinstance(v, list)}
+
+
+def _persist_embeddings(
+    run_dir: Path, model: str, sig: tuple, vectors: dict[str, list[float]]
+) -> None:
+    path = run_dir / _EMBED_FILE
+    payload = {"model": model, "sig": list(sig), "vectors": vectors}
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+async def _embed_query(settings: Settings, question: str) -> list[float] | None:
+    try:
+        async with EmbeddingClient(settings) as client:
+            vecs = await client.embed([question])
+        return vecs[0] if vecs else None
+    except Exception:  # noqa: BLE001 - 降级为 BM25，不影响问答
+        return None
+
+
+async def _ensure_embeddings(corpus: RunCorpus, run_dir: Path, settings: Settings) -> bool:
+    """加载/计算片段向量并落盘复用。返回是否存在可用向量；任何失败都降级为纯 BM25。
+
+    状态约定：corpus.embeddings 仅在成功加载到非空向量时为 dict；None 表示未成功
+    （未开启 / 冷却中 / 失败），以便配置变化或故障恢复后能重新尝试，不会被永久锁死。
+    """
+    if not settings.embedding_enabled:
+        corpus.embeddings = None
+        corpus.embed_model = ""
+        return False
+    model = settings.embedding_model
+    if corpus.embeddings and corpus.embed_model == model:
+        return True
+
+    persisted = _load_persisted_embeddings(run_dir, corpus, model)
+    if persisted:
+        corpus.embeddings = persisted
+        corpus.embed_model = model
+        return True
+
+    key = str(run_dir)
+    if time.monotonic() < _EMBED_COOLDOWN.get(key, 0.0):
+        corpus.embeddings = None
+        corpus.embed_model = model
+        return False
+
+    texts = [_embed_text(p) for p in corpus.passages]
+    try:
+        async with EmbeddingClient(settings) as client:
+            vecs = await client.embed(texts)
+        vectors = {p.key: vec for p, vec in zip(corpus.passages, vecs) if vec}
+        if not vectors:
+            raise EmbeddingError("上游返回空向量")
+        _persist_embeddings(run_dir, model, corpus.sig, vectors)
+        corpus.embeddings = vectors
+        corpus.embed_model = model
+        corpus.embed_error = ""
+        return True
+    except Exception as exc:  # noqa: BLE001 - 降级为 BM25
+        _EMBED_COOLDOWN[key] = time.monotonic() + _EMBED_COOLDOWN_SECONDS
+        corpus.embeddings = None
+        corpus.embed_model = model
+        corpus.embed_error = f"{type(exc).__name__}: {exc}"[:160]
+        return False
+
+
+async def retrieve_hybrid(
+    question: str,
+    corpus: RunCorpus,
+    settings: Settings,
+    extra_terms: list[str] | None = None,
+    top_k: int = MAX_PASSAGES,
+) -> tuple[list[tuple[float, Passage]], str]:
+    """BM25 + 向量语义融合检索；向量不可用时退回纯 BM25。返回 (排序结果, 模式)。"""
+    all_bm25 = retrieve(
+        question,
+        corpus.passages,
+        top_k=len(corpus.passages) or 1,
+        extra_terms=extra_terms,
+        doc_freq=corpus.doc_freq,
+        avg_len=corpus.avg_len,
+    )
+    if not corpus.embeddings:
+        return all_bm25[:top_k], "bm25"
+
+    query_vec = await _embed_query(settings, question)
+    if query_vec is None:
+        return all_bm25[:top_k], "bm25"
+
+    dense_scored: list[tuple[float, Passage]] = []
+    for passage in corpus.passages:
+        vec = corpus.embeddings.get(passage.key)
+        if not vec:
+            continue
+        sim = cosine_similarity(query_vec, vec)
+        if sim > 0:
+            dense_scored.append((sim, passage))
+    dense_scored.sort(key=lambda item: item[0], reverse=True)
+    if not dense_scored:
+        return all_bm25[:top_k], "bm25"
+
+    fused = _rrf_fuse(all_bm25, dense_scored)
+    return fused[:top_k], "hybrid"
 
 
 def _paper_index(run_dir: Path) -> dict[str, dict]:
@@ -413,18 +667,34 @@ async def _expand(client: LLMClient, question: str) -> list[str]:
 
 
 async def answer(question: str, run_dir: Path, settings: Settings) -> dict:
-    """先检索再作答：模型可用时生成式回答，否则返回抽取式摘录。"""
+    """先检索再作答：模型可用时生成式回答，否则返回抽取式摘录。
+
+    语料（片段 / 索引 / BM25 统计量）按 run 缓存，避免每次问答重读落盘文件；
+    启用向量检索时片段向量落盘复用，编码失败自动降级为纯 BM25，不影响问答可用性。
+    """
     question = (question or "").strip()
     if not question:
-        return {"answer": "请输入问题。", "mode": "rule", "citations": []}
+        return {
+            "answer": "请输入问题。",
+            "mode": "rule",
+            "citations": [],
+            "retrieval": "bm25",
+        }
 
-    passages = build_passages(run_dir)
-    index = _paper_index(run_dir)
-    analyses = _load_analyses(run_dir)
+    async with _corpus_lock(str(run_dir)):
+        corpus = _get_corpus(run_dir)
+        await _ensure_embeddings(corpus, run_dir, settings)
+
+    passages = corpus.passages
+    index = corpus.index
+    analyses = corpus.analyses
     client = LLMClient(settings) if settings.llm_enabled else None
+    retrieval_mode = "bm25"
     try:
         extra = await _expand(client, question) if client else []
-        ranked = retrieve(question, passages, extra_terms=extra)
+        ranked, retrieval_mode = await retrieve_hybrid(
+            question, corpus, settings, extra_terms=extra
+        )
         if client is not None and not ranked and analyses:
             # 检索没命中时给模型一份按精读顺序排列的论文片段，避免空资料
             order = [str(item["uid"]) for item in analyses]
@@ -439,10 +709,13 @@ async def answer(question: str, run_dir: Path, settings: Settings) -> dict:
                 "answer": "本次检索的论文与分析中没有找到与该问题相关的内容，可以换个问法，或扩大回溯窗口后重跑任务。",
                 "mode": "rule",
                 "citations": [],
+                "retrieval": retrieval_mode,
             }
 
         if client is None:
-            return _rule_answer(question, ranked, analyses, index)
+            result = _rule_answer(question, ranked, analyses, index)
+            result["retrieval"] = retrieval_mode
+            return result
 
         try:
             data = await asyncio.wait_for(
@@ -451,13 +724,14 @@ async def answer(question: str, run_dir: Path, settings: Settings) -> dict:
         except Exception as exc:  # 模型异常时退回抽取式，不影响问答可用性
             fallback = _rule_answer(question, ranked, analyses, index)
             fallback["error"] = f"{type(exc).__name__}: {exc}"[:160]
+            fallback["retrieval"] = retrieval_mode
             return fallback
 
         if not isinstance(data, dict):
             data = {}
         text = str(data.get("answer") or "").strip()
         if not text:
-            text = _extractive(question, ranked)
+            text, _ = _extractive(question, ranked, index)
         raw_uids = data.get("citations") or []
         if isinstance(raw_uids, str):
             raw_uids = [raw_uids]
@@ -467,6 +741,7 @@ async def answer(question: str, run_dir: Path, settings: Settings) -> dict:
             "mode": "llm",
             "citations": _collect_citations(uids, index, [p for _, p in ranked]),
             "insufficient": bool(data.get("insufficient")),
+            "retrieval": retrieval_mode,
         }
     finally:
         if client is not None:

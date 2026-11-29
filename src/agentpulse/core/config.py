@@ -13,6 +13,12 @@ class Settings(BaseSettings):
     chat_base_url: str = "https://api.deepseek.com/v1"
     chat_api_key: str = ""
 
+    # 向量检索（混合检索）：模型名与端点为后端内置默认值，不暴露到前端设置页。
+    # 仅当显式配置了后端 EMBEDDING_API_KEY 后才真正启用；未配置时纯 BM25，不打任何向量上游。
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_base_url: str = "https://api.siliconflow.cn/v1"
+    embedding_api_key: str = ""
+
     # 抓取
     per_source_limit: int = 20
     max_papers: int = 40
@@ -60,3 +66,13 @@ class Settings(BaseSettings):
     def llm_enabled(self) -> bool:
         """没有 key 就直接走规则降级路径，不抛异常。"""
         return bool(self.chat_api_key and self.chat_base_url and self.chat_model)
+
+    @property
+    def effective_embedding_base_url(self) -> str:
+        return self.embedding_base_url or self.chat_base_url
+
+    @property
+    def embedding_enabled(self) -> bool:
+        """模型名与端点为后端默认值；只有显式配置了后端 EMBEDDING_API_KEY 才启用混合检索，
+        未配置时纯 BM25、不打向量上游；向量调用失败也会自动降级为纯 BM25。"""
+        return bool(self.embedding_model and self.embedding_api_key and self.effective_embedding_base_url)

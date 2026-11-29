@@ -21,6 +21,11 @@
   var chatModelInput = document.getElementById("settings-chat-model");
   var chatTestBtn = document.getElementById("settings-chat-test");
 
+  var embeddingKeyInput = document.getElementById("settings-embedding-key");
+  var embeddingEye = document.getElementById("settings-embedding-eye");
+  var embeddingSource = document.getElementById("settings-embedding-source");
+  var embeddingHint = document.getElementById("settings-embedding-hint");
+
   var emailInput = document.getElementById("settings-email");
 
   var state = null;
@@ -30,6 +35,7 @@
     chat_base_url: false,
     chat_model: false,
     contact_email: false,
+    embedding_api_key: false,
   };
 
   function showToast(text, kind) {
@@ -114,6 +120,14 @@
         ? "模型已就绪 · 当前 " + (field("chat_model").value || "")
         : "未配置时自动走规则模式";
 
+    var embedding = field("embedding_api_key");
+    renderKey("embedding_api_key", embeddingKeyInput, embeddingEye, embeddingSource, embeddingHint, "SiliconFlow API Key");
+    embeddingHint.textContent = embedding.locked
+      ? "来源：环境变量 · 本页只读，修改需重启服务"
+      : state.embedding_ready
+        ? "混合检索已启用（BM25 + 向量）"
+        : "未配置时仅用 BM25 检索 · 配置后启用混合检索";
+
     var base = field("chat_base_url");
     chatBaseInput.value = base.value || "";
     chatBaseInput.disabled = !!base.locked;
@@ -178,6 +192,9 @@
   bindEye(chatKeyInput, chatEye, function () {
     return !!field("chat_api_key").locked;
   });
+  bindEye(embeddingKeyInput, embeddingEye, function () {
+    return !!field("embedding_api_key").locked;
+  });
 
   [
     [ncbiKeyInput, "ncbi_api_key"],
@@ -185,6 +202,7 @@
     [chatBaseInput, "chat_base_url"],
     [chatModelInput, "chat_model"],
     [emailInput, "contact_email"],
+    [embeddingKeyInput, "embedding_api_key"],
   ].forEach(function (pair) {
     pair[0].addEventListener("input", function () {
       dirty[pair[1]] = true;
@@ -235,6 +253,7 @@
       ["chat_model", chatModelInput, "模型名"],
       ["ncbi_api_key", ncbiKeyInput, "NCBI 密钥"],
       ["contact_email", emailInput, "联系邮箱"],
+      ["embedding_api_key", embeddingKeyInput, "Embedding 密钥"],
     ];
     mapping.forEach(function (item) {
       var name = item[0];

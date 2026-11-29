@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse · 多智能体论文雷达</title>
-<link rel="stylesheet" href="/assets/styles.css?v=18">
+<link rel="stylesheet" href="/assets/styles.css?v=19">
 </head>
 <body>
 <header class="topbar">
@@ -281,6 +281,17 @@
       <span class="hint">OpenAI 兼容接口，保存后下一轮任务生效</span>
     </div>
 
+    <h3 class="drawer-sub">向量检索（Embedding）</h3>
+
+    <label class="field">
+      <span>Embedding API Key <em id="settings-embedding-source" class="tag">未配置</em></span>
+      <div class="key-row">
+        <input id="settings-embedding-key" type="password" placeholder="粘贴 SiliconFlow API Key" autocomplete="off">
+        <button id="settings-embedding-eye" class="ghost" type="button">显示</button>
+      </div>
+      <small id="settings-embedding-hint" class="hint">未配置时仅用 BM25 检索 · 配置后启用混合检索</small>
+    </label>
+
     <h3 class="drawer-sub">论文数据源</h3>
 
     <div class="lock-banner hidden" id="settings-lock-banner">
@@ -493,9 +504,9 @@
   </div>
 </div>
 
-<script src="/assets/app.js?v=18"></script>
-<script src="/assets/settings.js?v=18"></script>
-<script src="/assets/user_settings.js?v=18"></script>
-<script src="/assets/ops.js?v=18"></script>
+<script src="/assets/app.js?v=19"></script>
+<script src="/assets/settings.js?v=19"></script>
+<script src="/assets/user_settings.js?v=19"></script>
+<script src="/assets/ops.js?v=19"></script>
 </body>
 </html>

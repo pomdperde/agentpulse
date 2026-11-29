@@ -74,6 +74,7 @@ class SettingsUpdate(BaseModel):
     chat_base_url: str | None = None
     chat_model: str | None = None
     contact_email: str | None = None
+    embedding_api_key: str | None = None
 
 
 class LoginRequest(BaseModel):
@@ -635,6 +636,9 @@ async def put_settings(
     if values.get("chat_api_key"):
         if not _API_KEY_RE.fullmatch(values["chat_api_key"]):
             raise HTTPException(status_code=400, detail="模型 API Key 格式不正确")
+    if values.get("embedding_api_key"):
+        if not _API_KEY_RE.fullmatch(values["embedding_api_key"]):
+            raise HTTPException(status_code=400, detail="Embedding API Key 格式不正确")
     if values.get("chat_base_url"):
         if not _BASE_URL_RE.fullmatch(values["chat_base_url"]):
             raise HTTPException(status_code=400, detail="接口地址需以 http:// 或 https:// 开头")

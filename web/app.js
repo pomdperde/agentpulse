@@ -465,7 +465,10 @@ async function askQuestion(event) {
     pending.remove();
     const node = qaMessage("bot", data.answer || "（空回答）");
     if (data.citations && data.citations.length) node.appendChild(qaCitations(data.citations));
-    qaMode.textContent = data.mode === "llm" ? "模型作答 · 引用可点击" : "规则模式 · 摘录原文";
+    const retrieval =
+      data.retrieval === "hybrid" ? " · 混合检索(BM25+向量)" : " · BM25 检索";
+    qaMode.textContent =
+      (data.mode === "llm" ? "模型作答 · 引用可点击" : "规则模式 · 摘录原文") + retrieval;
   } catch (err) {
     pending.remove();
     qaMessage("bot", `提问失败：${err.message}`);

@@ -17,8 +17,9 @@ FIELDS = (
     "chat_base_url",
     "chat_model",
     "contact_email",
+    "embedding_api_key",
 )
-MASKED_FIELDS = {"ncbi_api_key", "chat_api_key"}
+MASKED_FIELDS = {"ncbi_api_key", "chat_api_key", "embedding_api_key"}
 # 这两个字段有内置默认值，未被显式配置时不应视为「被 .env 锁定」
 SOFT_DEFAULT_FIELDS = {"chat_base_url", "chat_model"}
 
@@ -103,6 +104,7 @@ def describe() -> dict:
         "fields": fields,
         "precedence": ["env", "file", "env_file"],
         "llm_ready": effective_settings().llm_enabled,
+        "embedding_ready": effective_settings().embedding_enabled,
     }
 
 

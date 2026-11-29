@@ -1020,6 +1020,127 @@ class QaTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["citations"][0]["uid"], "arxiv:1")
 
 
+class _FakeEmbeddingClient:
+    """确定性向量：含 "Debate" 的片段与含 "天气" 的查询高度相似，其余正交。"""
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    async def embed(self, texts):
+        out = []
+        for text in texts:
+            if "Debate" in text:
+                out.append([0.99, 0.01])
+            elif "天气" in text:
+                out.append([1.0, 0.0])
+            else:
+                out.append([0.0, 1.0])
+        return out
+
+    async def close(self):
+        return None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return None
+
+
+class QaHybridCacheTest(unittest.IsolatedAsyncioTestCase):
+    def _run_dir(self, root: Path) -> Path:
+        run_dir = root / "20260101-000000-demo"
+        run_dir.mkdir(parents=True)
+        papers = [
+            {
+                "uid": "arxiv:1",
+                "title": "Retrieval Augmented Generation for Scientific Papers",
+                "abstract": "We build a RAG pipeline over paper abstracts with citation grounding.",
+                "venue": "ACL",
+                "url": "https://example.org/1",
+                "published": "2026-01-01",
+            },
+            {
+                "uid": "arxiv:2",
+                "title": "Multi Agent Debate for Reasoning",
+                "abstract": "Several agents debate to improve reasoning accuracy on benchmarks.",
+                "venue": "ICLR",
+                "url": "https://example.org/2",
+                "published": "2026-01-02",
+            },
+        ]
+        analyses = [
+            {"uid": "arxiv:1", "problem": "p", "method": "m1", "contribution": "c1"},
+            {"uid": "arxiv:2", "problem": "p", "method": "m2", "contribution": "c2"},
+        ]
+        (run_dir / "candidates.json").write_text(json.dumps(papers, ensure_ascii=False), "utf-8")
+        (run_dir / "analyses.json").write_text(json.dumps(analyses, ensure_ascii=False), "utf-8")
+        (run_dir / "synthesis.json").write_text(json.dumps({"themes": []}), "utf-8")
+        return run_dir
+
+    def setUp(self):
+        qa.clear_cache()
+
+    def test_hybrid_defaults_model_and_base_but_requires_dedicated_key(self):
+        # 模型名与端点有后端默认值，但未配 embedding_api_key 时不启用（不打向量上游）
+        settings = Settings(chat_api_key="sk-test", embedding_api_key="")
+        self.assertTrue(settings.embedding_model)
+        self.assertTrue(settings.embedding_base_url)
+        self.assertFalse(settings.embedding_enabled)
+
+    def test_hybrid_enabled_with_dedicated_key(self):
+        settings = Settings(chat_api_key="sk-chat", embedding_api_key="sk-embed")
+        self.assertTrue(settings.embedding_enabled)
+        self.assertEqual(settings.embedding_api_key, "sk-embed")
+
+    def test_hybrid_not_enabled_by_chat_key_alone(self):
+        settings = Settings(chat_api_key="sk-chat", embedding_api_key="")
+        self.assertFalse(settings.embedding_enabled)
+
+    def test_hybrid_off_without_any_key(self):
+        settings = Settings(chat_api_key="", embedding_api_key="")
+        self.assertFalse(settings.embedding_enabled)
+
+    def test_corpus_cache_reuses_and_invalidates_on_file_change(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._run_dir(Path(tmp))
+            first = qa._get_corpus(run_dir)
+            second = qa._get_corpus(run_dir)
+            self.assertIs(first, second)  # 同一 run 命中缓存
+            # 源文件变化 → 缓存失效，返回新对象
+            path = run_dir / "candidates.json"
+            path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            rebuilt = qa._get_corpus(run_dir)
+            self.assertIsNot(first, rebuilt)
+
+    async def test_hybrid_disabled_falls_back_to_bm25(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._run_dir(Path(tmp))
+            settings = Settings(chat_api_key="", embedding_api_key="")  # 未配向量 key → 纯 BM25
+            corpus = qa._get_corpus(run_dir)
+            await qa._ensure_embeddings(corpus, run_dir, settings)
+            ranked, mode = await qa.retrieve_hybrid("RAG", corpus, settings)
+        self.assertEqual(mode, "bm25")
+        self.assertTrue(ranked)
+        self.assertEqual(ranked[0][1].uids[0], "arxiv:1")
+
+    async def test_hybrid_surfaces_semantic_match_without_lexical_overlap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._run_dir(Path(tmp))
+            settings = Settings(chat_api_key="k", embedding_model="fake-embed", embedding_api_key="k")
+            with patch.object(qa, "EmbeddingClient", _FakeEmbeddingClient):
+                corpus = qa._get_corpus(run_dir)
+                ok = await qa._ensure_embeddings(corpus, run_dir, settings)
+                self.assertTrue(ok)
+                # “天气”与语料无词法重叠，纯 BM25 召回为空；向量路径应命中 arxiv:2
+                ranked, mode = await qa.retrieve_hybrid("今天北京天气如何", corpus, settings)
+            self.assertEqual(mode, "hybrid")
+            self.assertTrue(ranked)
+            self.assertIn("arxiv:2", ranked[0][1].uids)
+            # 片段向量已落盘，后续提问 / 重启可直接复用，无需重复编码
+            self.assertTrue((run_dir / "embeddings.json").exists())
+
+
 class CleanupTest(unittest.TestCase):
     def _root(self, tmp: Path, count: int = 5) -> Path:
         root = tmp / "reports"
