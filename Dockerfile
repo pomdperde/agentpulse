@@ -16,7 +16,10 @@ RUN pip install -r requirements.txt
 COPY pyproject.toml ./
 COPY src ./src
 COPY web ./web
-RUN pip install -e . --no-deps
+# 预安装构建后端，避免 editable 安装时 build-isolation 重复拉取 PyPI（网络抖动易失败）；
+# 随后 --no-build-isolation 直接使用已装的 hatchling，该层无需联网
+RUN pip install --timeout 60 --retries 10 hatchling \
+    && pip install --no-build-isolation -e . --no-deps
 
 # 离线演示语料，首次启动由入口脚本播种到持久卷
 COPY data/fixtures.json ./seed/fixtures.json
