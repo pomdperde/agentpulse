@@ -49,6 +49,7 @@ class Analysis(BaseModel):
     reusable: str = ""
     keywords: list[str] = Field(default_factory=list)
     relevance: float = 0.0
+    abstract_zh: str = ""  # 摘要中文翻译（模型可用时生成，规则模式下为空）
 
 
 class Theme(BaseModel):

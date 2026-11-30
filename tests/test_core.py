@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,7 +26,9 @@ from agentpulse.infra.metrics import (
     load_overrides,
     quality_for,
 )
-from agentpulse.core.models import Analysis, Paper, Synthesis, Theme
+from agentpulse.core.models import Analysis, Critique, Paper, Plan, RunMeta, Synthesis, Theme
+from agentpulse.pipeline import html_report
+from agentpulse.pipeline.agents.analyst import AnalystAgent
 from agentpulse.pipeline.orchestrator import ALL_SOURCES, Pipeline
 from agentpulse.pipeline.scoring import dedupe, rank
 from agentpulse.infra.sources import (
@@ -1139,6 +1141,73 @@ class QaHybridCacheTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn("arxiv:2", ranked[0][1].uids)
             # 片段向量已落盘，后续提问 / 重启可直接复用，无需重复编码
             self.assertTrue((run_dir / "embeddings.json").exists())
+
+
+class _StubLLM:
+    enabled = True
+
+    async def json(self, system, user, temperature=0.2):
+        return {
+            "items": [
+                {
+                    "uid": "arxiv:1",
+                    "problem": "p",
+                    "method": "m",
+                    "contribution": "c",
+                    "limitations": "",
+                    "reusable": "",
+                    "keywords": ["k"],
+                    "relevance": 0.9,
+                    "abstract_zh": "本文提出了一种新方法。",
+                }
+            ]
+        }
+
+
+class _StubTrace:
+    def event(self, *args, **kwargs):
+        pass
+
+
+class TranslationTest(unittest.IsolatedAsyncioTestCase):
+    async def test_analyst_parses_abstract_zh(self):
+        agent = AnalystAgent(_StubLLM(), Settings(), _StubTrace())
+        paper = Paper(uid="arxiv:1", source="arxiv", title="T", abstract="We propose X.")
+        result = await agent.run([paper])
+        self.assertEqual(result[0].abstract_zh, "本文提出了一种新方法。")
+
+    def test_paper_card_renders_chinese_abstract(self):
+        paper = Paper(uid="arxiv:1", source="arxiv", title="T", abstract="English abstract.")
+        card = html_report._paper_card(paper, Analysis(uid="arxiv:1", abstract_zh="中文摘要内容"))
+        self.assertIn("中文摘要内容", card)
+        self.assertIn("zh-block", card)
+        self.assertIn("展开原文摘要", card)
+
+    def test_report_shows_zh_toggle_when_translated(self):
+        paper = Paper(uid="arxiv:1", source="arxiv", title="T", abstract="English abstract.")
+        analysis = Analysis(uid="arxiv:1", abstract_zh="中文摘要内容")
+        meta = RunMeta(
+            topic="t", days=7, sources=["arxiv"], fetched=1, kept=1, llm_used=True,
+            generated_at=datetime.now(), window_start=date.today(), window_end=date.today(),
+        )
+        synthesis = Synthesis(themes=[Theme(name="x", summary="s", uids=["arxiv:1"])])
+        page = html_report.render_html(
+            meta, Plan(topic="t"), [paper], [analysis], synthesis, Critique(ok=True), []
+        )
+        self.assertIn('id="zh-toggle"', page)
+        self.assertIn("显示中文摘要", page)
+
+    def test_report_omits_toggle_without_translation(self):
+        paper = Paper(uid="arxiv:1", source="arxiv", title="T", abstract="English abstract.")
+        meta = RunMeta(
+            topic="t", days=7, sources=["arxiv"], fetched=1, kept=1, llm_used=False,
+            generated_at=datetime.now(), window_start=date.today(), window_end=date.today(),
+        )
+        page = html_report.render_html(
+            meta, Plan(topic="t"), [paper], [Analysis(uid="arxiv:1")],
+            Synthesis(themes=[]), Critique(ok=True), [],
+        )
+        self.assertNotIn('id="zh-toggle"', page)
 
 
 class CleanupTest(unittest.TestCase):

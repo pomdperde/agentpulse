@@ -42,6 +42,11 @@ details{margin-top:10px}
 summary{cursor:pointer;color:var(--muted);font-size:13px}
 .abstract{color:#b9c5e6;font-size:13.5px;background:#0e1526;border:1px solid var(--line);
 border-radius:10px;padding:12px 14px;margin-top:10px}
+.abstract.zh{border-color:#2b4a7a;background:#0c1830;color:#d5e2ff}
+.zh-toggle{display:inline-flex;align-items:center;gap:7px;margin:4px 0 0;font-size:13px;
+color:#a9b8e0;background:#16203a;border:1px solid var(--line);border-radius:9px;padding:6px 12px;cursor:pointer}
+.zh-toggle input{accent-color:#5b8cff;cursor:pointer}
+body.hide-zh .zh-block{display:none}
 table{width:100%;border-collapse:collapse;font-size:13px;background:var(--panel);
 border:1px solid var(--line);border-radius:14px;overflow:hidden}
 th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line)}
@@ -89,11 +94,19 @@ def _paper_card(paper: Paper, analysis: Analysis | None) -> str:
         tags = "".join(f'<span class="tag">{_e(k)}</span>' for k in analysis.keywords[:5])
         fields = f'<ul class="fields">{items}</ul><div>{tags}</div>'
     abstract = paper.abstract[:900] + ("…" if len(paper.abstract) > 900 else "")
+    zh = (analysis.abstract_zh if analysis else "") or ""
+    zh_block = (
+        f'<details class="zh-block" open><summary>中文摘要</summary>'
+        f'<div class="abstract zh">{_e(zh)}</div></details>'
+        if zh
+        else ""
+    )
     return f"""<div class="card">
 <h4>{_link(paper)}</h4>
 <div class="meta">{meta_html}</div>
 {fields}
-<details><summary>展开摘要</summary><div class="abstract">{_e(abstract)}</div></details>
+{zh_block}
+<details><summary>展开原文摘要</summary><div class="abstract">{_e(abstract)}</div></details>
 </div>"""
 
 
@@ -203,6 +216,18 @@ def render_html(
     error_block = f'<ul class="plain">{errors}</ul>' if errors else "<p class=\"sub\">无抓取降级记录。</p>"
 
     source_line = "、".join(meta.sources)
+    has_zh = any(a.abstract_zh for a in analyses)
+    zh_toggle = (
+        '<label class="zh-toggle"><input type="checkbox" id="zh-toggle" checked>显示中文摘要</label>'
+        if has_zh
+        else ""
+    )
+    zh_script = (
+        "<script>document.getElementById('zh-toggle')?.addEventListener('change',"
+        "function(){document.body.classList.toggle('hide-zh',!this.checked);});</script>"
+        if has_zh
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -216,6 +241,7 @@ def render_html(
 门类 {_e(meta.field or '全部')} ·
 {'LLM 分析' if meta.llm_used else '规则分析'}</div>
 <div class="chips">{''.join(f'<span class="chip">{_e(q)}</span>' for q in plan.queries)}</div>
+{zh_toggle}
 </header>
 {offline_note}
 <div class="kpis">{kpi_html}</div>
@@ -256,4 +282,4 @@ def render_html(
 
 <footer>AgentPulse · 生成于 {meta.generated_at.isoformat(timespec='seconds')} ·
 本报告由多 Agent 流水线自动生成</footer>
-</div></body></html>"""
+</div>{zh_script}</body></html>"""

@@ -20,7 +20,8 @@ _SYSTEM = """你是论文精读分析员。逐篇阅读标题与摘要，抽取�
 1. 只依据给定文本，不得引入外部知识，不得编造数字；
 2. limitations 若摘要未提及，填空字符串；
 3. keywords 给 3-5 个英文短语；
-4. 只输出 JSON：{"items":[{"uid":"...","problem":"...","method":"...","contribution":"...","limitations":"...","reusable":"...","keywords":["..."],"relevance":0.0}]}
+4. abstract_zh 将摘要忠实翻译为中文，可适当压缩，控制在 300 字以内，保留专有名词/模型名/缩写的英文原文；原文非英文时同样给出中文；
+5. 只输出 JSON：{"items":[{"uid":"...","problem":"...","method":"...","contribution":"...","limitations":"...","reusable":"...","keywords":["..."],"relevance":0.0,"abstract_zh":"..."}]}
 relevance 取值 0-1，表示与检索主题的相关程度。"""
 
 
@@ -80,6 +81,7 @@ class AnalystAgent(Agent):
                 reusable=str(item.get("reusable", "")),
                 keywords=[str(k) for k in item.get("keywords", [])][:6],
                 relevance=float(item.get("relevance") or 0.0),
+                abstract_zh=str(item.get("abstract_zh") or "").strip()[:1200],
             )
         return result
 
