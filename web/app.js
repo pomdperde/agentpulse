@@ -61,6 +61,49 @@ function getCurrentUser() {
 function setCurrentUser(u) { localStorage.setItem(USER_KEY, JSON.stringify(u)); }
 function isAdmin() { return getCurrentUser()?.role === "admin"; }
 
+// ---------- 会话空闲超时：长时间无操作自动退出登录 ----------
+const IDLE_LIMIT_MINUTES = 30;
+const IDLE_LIMIT_MS = IDLE_LIMIT_MINUTES * 60 * 1000;
+let idleTimer = null;
+let idleWatching = false;
+let lastActivityAt = 0;
+
+function armIdleTimer() {
+  if (!getToken()) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(handleIdleTimeout, IDLE_LIMIT_MS);
+}
+
+function handleIdleTimeout() {
+  idleTimer = null;
+  if (!getToken()) return;
+  forgetRun();
+  clearAuth();
+  showLogin();
+  const msg = $("#login-msg");
+  if (msg) {
+    msg.textContent = `已超过 ${IDLE_LIMIT_MINUTES} 分钟未操作，已自动退出登录`;
+    msg.className = "warn";
+  }
+}
+
+function onUserActivity() {
+  const now = Date.now();
+  // 节流：鼠标移动等高频事件每秒最多重置一次计时器
+  if (now - lastActivityAt < 1000) return;
+  lastActivityAt = now;
+  armIdleTimer();
+}
+
+function startIdleWatch() {
+  armIdleTimer();
+  if (idleWatching) return;
+  idleWatching = true;
+  ["mousedown", "keydown", "scroll", "touchstart", "mousemove"].forEach((evt) =>
+    window.addEventListener(evt, onUserActivity, { passive: true })
+  );
+}
+
 function apiHeaders(extra = {}) {
   const h = { ...extra };
   const t = getToken();
@@ -104,6 +147,9 @@ async function doLogin(username, password) {
 }
 
 function doLogout() {
+  clearTimeout(idleTimer);
+  idleTimer = null;
+  lastActivityAt = 0;
   forgetRun();
   clearAuth();
   showLogin();
@@ -833,6 +879,8 @@ function enterApp() {
   loadSubfields(false);
   // 刷新/重新登录后若存在仍在执行的检索任务，自动重连并回放进度
   restoreRun();
+  // 启动空闲超时监听：长时间无操作自动退出
+  startIdleWatch();
 }
 $("#to-register").addEventListener("click", showRegisterMode);
 $("#to-login").addEventListener("click", showLoginMode);

@@ -239,6 +239,7 @@ a.primary{width:auto;min-height:36px;margin:0;padding:0 16px;text-decoration:non
 .login-submit{width:100%;margin-top:8px}
 #login-msg.err{color:var(--danger);text-align:center}
 #register-msg.err{color:var(--danger);text-align:center}
+#login-msg.warn,#register-msg.warn{color:var(--warn);text-align:center}
 .login-switch{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:14px;font-size:12.5px}
 .login-register{width:100%;min-height:40px;border-radius:11px;font-size:14px}
 .user-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
