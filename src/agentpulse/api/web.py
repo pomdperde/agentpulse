@@ -423,7 +423,10 @@ async def stream_events(
                     yield f"data: {json.dumps(record, ensure_ascii=False)}\n\n"
                     if record.get("event") == "stream.end":
                         return
-                if state.status in {"done", "failed"} and sent >= len(state.events):
+                # 必须等 _execute 收尾（push stream.end 后才把 task 置空）再结束，
+                # 否则会在「status 已终态但 stream.end 尚未写入」的窗口提前关流，
+                # 客户端收不到 stream.end，导致开始按钮一直处于禁用态。
+                if state.status in {"done", "failed"} and state.task is None and sent >= len(state.events):
                     return
                 state.signal.clear()
                 try:

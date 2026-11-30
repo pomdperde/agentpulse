@@ -311,9 +311,10 @@ async function connectEvents(runId) {
   if (stream) stream.abort();
   currentRunId = runId;
   let ended = false;
-  stream = new AbortController();
+  const ctrl = new AbortController();
+  stream = ctrl;
   try {
-    const res = await apiFetch(`/api/runs/${runId}/events`, { signal: stream.signal });
+    const res = await apiFetch(`/api/runs/${runId}/events`, { signal: ctrl.signal });
     if (!res.ok || !res.body) throw new Error("HTTP " + res.status);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -341,6 +342,8 @@ async function connectEvents(runId) {
         } else if (name === "run.error" || name === "run.failed") {
           appendLog(`运行失败：${data.error}`, "er");
           document.querySelectorAll('.agent[data-status="running"]').forEach((card) => { card.dataset.status = "failed"; });
+          ended = true;
+          runBtn.disabled = false;
         } else if (name === "run.complete") {
           ended = true;
           finishRun(runId);
@@ -354,6 +357,10 @@ async function connectEvents(runId) {
   } catch (err) {
     if (err.name === "AbortError") return;
     if (!ended) appendLog(`事件流中断：${err.message}`, "er");
+  } finally {
+    // 兜底：事件流意外结束（未收到 run.complete / run.failed / stream.end）时也恢复按钮，
+    // 避免第一次没结果时按钮卡死、必须刷新页面。仅在当前流未被新任务替换时生效。
+    if (stream === ctrl && !ended) runBtn.disabled = false;
   }
 }
 
