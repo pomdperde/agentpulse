@@ -16,6 +16,39 @@ let stream = null;
 let currentRunId = null;
 let reportObjectUrl = null;
 
+// 进行中任务记忆：刷新页面后自动重连该任务的进度（sessionStorage 按标签页隔离）
+const RUN_STORAGE_KEY = "agentpulse.currentRun";
+function rememberRun(runId) {
+  try { sessionStorage.setItem(RUN_STORAGE_KEY, runId); } catch {}
+}
+function forgetRun() {
+  try { sessionStorage.removeItem(RUN_STORAGE_KEY); } catch {}
+}
+
+async function restoreRun() {
+  let runId = null;
+  try { runId = sessionStorage.getItem(RUN_STORAGE_KEY); } catch {}
+  if (!runId) return;
+  try {
+    const res = await apiFetch(`/api/runs/${runId}`);
+    if (!res.ok) { forgetRun(); return; }
+    const data = await res.json();
+    // 仅恢复仍在执行的任务；已结束的直接清掉，避免每次刷新回放旧日志
+    if (data.status !== "running" && data.status !== "queued") { forgetRun(); return; }
+    runBtn.disabled = true;
+    resetAgents();
+    resultPanel.classList.add("hidden");
+    reportFrame.src = "about:blank";
+    qaLog.textContent = "";
+    qaMode.textContent = "基于本次检索的论文、精读结论与主题归纳作答";
+    logEl.textContent = "";
+    appendLog(`已恢复进行中的任务：${data.topic || runId}，继续接收进度…`);
+    connectEvents(runId);
+  } catch (err) {
+    appendLog(`恢复进行中任务失败：${err.message}`, "warn");
+  }
+}
+
 // ---------- 鉴权 ----------
 const TOKEN_KEY = "agentpulse_token";
 const USER_KEY = "agentpulse_user";
@@ -71,6 +104,7 @@ async function doLogin(username, password) {
 }
 
 function doLogout() {
+  forgetRun();
   clearAuth();
   showLogin();
 }
@@ -343,13 +377,16 @@ async function connectEvents(runId) {
           appendLog(`运行失败：${data.error}`, "er");
           document.querySelectorAll('.agent[data-status="running"]').forEach((card) => { card.dataset.status = "failed"; });
           ended = true;
+          forgetRun();
           runBtn.disabled = false;
         } else if (name === "run.complete") {
           ended = true;
+          forgetRun();
           finishRun(runId);
           runBtn.disabled = false;
         } else if (name === "stream.end") {
           ended = true;
+          forgetRun();
           runBtn.disabled = false;
         }
       }
@@ -409,6 +446,7 @@ async function startRun(event) {
       throw new Error(`HTTP ${res.status} ${detail}`);
     }
     const data = await res.json();
+    rememberRun(data.id);
     appendLog(`任务已创建：${data.id}`);
     connectEvents(data.id);
   } catch (err) {
@@ -793,6 +831,8 @@ function enterApp() {
   hideLogin();
   checkHealth();
   loadSubfields(false);
+  // 刷新/重新登录后若存在仍在执行的检索任务，自动重连并回放进度
+  restoreRun();
 }
 $("#to-register").addEventListener("click", showRegisterMode);
 $("#to-login").addEventListener("click", showLoginMode);
