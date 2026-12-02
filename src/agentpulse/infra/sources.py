@@ -38,10 +38,15 @@ _ATOM = {
 
 
 def _arxiv_query(query: str) -> str:
-    """arXiv 需要字段前缀；裸关键词补成 all:"..."。"""
-    if ":" in query:
-        return query
-    return f'all:"{query.strip().strip(chr(34))}"'  # chr(34) 即双引号
+    """arXiv 需要字段前缀；裸关键词补成 all:"..."，AND 组合逐段加前缀。"""
+    text = (query or "").strip()
+    if ":" in text:
+        return text
+    parts = [part.strip().strip(chr(34)) for part in re.split(r"\s+AND\s+", text, flags=re.IGNORECASE)]
+    parts = [part for part in parts if part]
+    if not parts:
+        return f'all:"{text.strip(chr(34))}"'
+    return " AND ".join(f'all:"{part}"' for part in parts)
 
 
 def _clean(text: str | None) -> str:

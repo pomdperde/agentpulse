@@ -37,6 +37,11 @@ ALL_SOURCES = (
     "zenodo",
 )
 
+# 支持 AND 布尔语法的源；其余源收到组合检索式时降级为空格分隔的自由文本
+BOOLEAN_SOURCES = {"arxiv", "pubmed", "europepmc", "doaj", "hal", "zenodo"}
+# 核心文献源：每条检索式都尽量覆盖，避免多概念需求漏掉其中一半
+CORE_SOURCES = {"arxiv", "openalex", "semantic_scholar", "crossref"}
+
 
 def _slug(topic: str) -> str:
     cleaned = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]+", "-", topic).strip("-")
@@ -137,7 +142,9 @@ class Pipeline:
                     plans.append(plan)
                     self._stage(
                         trace, "planner", "done",
-                        f"{prefix}生成 {len(plan.queries)} 条检索式", queries=plan.queries,
+                        f"{prefix}生成 {len(plan.queries)} 条检索式"
+                        f"（{len(plan.concepts)} 个概念）",
+                        queries=plan.queries,
                     )
 
                     papers, topic_errors = await self._gather(
@@ -198,6 +205,8 @@ class Pipeline:
                     subthemes=list(dict.fromkeys(s for p in plans for s in p.subthemes))[:12],
                     queries=list(dict.fromkeys(q for p in plans for q in p.queries))[:12],
                     notes="；".join(p.notes for p in plans if p.notes)[:400],
+                    concepts=list({c.name: c for p in plans for c in p.concepts}.values())[:8],
+                    exclude=list(dict.fromkeys(w for p in plans for w in p.exclude))[:8],
                 )
                 await self._write(run_dir / "plan.json", plan.model_dump_json(indent=2))
                 await self._write(
@@ -314,7 +323,7 @@ class Pipeline:
             self._stage(trace, "search", "done", f"{prefix}离线语料 {len(papers)} 篇")
             return papers, ["离线模式：使用内置演示语料，未访问网络"]
 
-        jobs = self._build_jobs(plan.queries, topic, sources, venue)
+        jobs = self._build_jobs(plan.queries, topic, sources, venue, concepts=plan.concepts)
         self._stage(trace, "search", "running", f"{prefix}并发检索 {len(jobs)} 个查询")
         papers, errors = await fetch_all(http, self.settings, jobs, days)
         trace.event("fetch.done", topic=topic, count=len(papers), errors=len(errors))
@@ -422,23 +431,72 @@ class Pipeline:
         return papers
 
     def _build_jobs(
-        self, queries: list[str], topic: str, sources: list[str], venue: str | None = None
+        self,
+        queries: list[str],
+        topic: str,
+        sources: list[str],
+        venue: str | None = None,
+        concepts: list | None = None,
     ) -> list[tuple[str, str]]:
-        """每个源取少量查询，避免一个源把额度吃光；HN 只查主题词。"""
+        """为每个源分配检索式。
+
+        旧实现只取前 2 条查询，多概念主题（如“A 和 B 结合”）会整段漏掉后面的概念；
+        这里改为轮转分配，保证每条查询至少落到一个源，核心源覆盖更多查询。
+        """
+        cleaned = [query.strip() for query in queries if query and query.strip()]
+        if concepts and len(concepts) >= 2 and not any(
+            " AND " in query.upper() for query in cleaned
+        ):
+            combined = " AND ".join(
+                f'"{concept.terms[0]}"' for concept in concepts[:4] if concept.terms
+            )
+            if combined:
+                cleaned.insert(0, combined)
+        if not cleaned:
+            cleaned = [topic]
+
+        # 组合检索式是“概念同时命中”的关键，所有源都要执行，不能被轮转窗口截掉
+        mandatory = [query for query in cleaned if " AND " in query.upper()][:2]
+        others = [query for query in cleaned if query not in mandatory]
+
         jobs: list[tuple[str, str]] = []
-        primary = queries[:2] or [topic]
-        for source in sources:
-            if source not in ALL_SOURCES:
-                continue
+        usable = [source for source in sources if source in ALL_SOURCES]
+        for index, source in enumerate(usable):
             if source == "hackernews":
                 jobs.append(("hackernews", topic))
-            else:
-                jobs.extend((source, query) for query in primary)
+                continue
+            cap = 5 if source in CORE_SOURCES else 3
+            if len(usable) == 1:
+                # 只选一个源时放宽上限，避免多概念的同义查询被截断
+                cap = 8
+            assigned = [
+                self._adapt_query(source, query)
+                for query in mandatory[:cap]
+            ]
+            if others:
+                offset = index % len(others)
+                rotated = others[offset:] + others[:offset]
+                for query in rotated:
+                    if len(assigned) >= cap:
+                        break
+                    assigned.append(self._adapt_query(source, query))
+            jobs.extend((source, query) for query in dict.fromkeys(assigned))
 
         # 指定期刊/会议时，向支持自由文本检索的源追加一条组合查询，提高召回
         if venue:
             combined = f"{topic} {venue}".strip()
             for source in ("crossref", "openalex", "doaj", "europepmc", "pubmed", "hal", "zenodo"):
-                if source in sources and (source, combined) not in jobs:
+                if source in usable and (source, combined) not in jobs:
                     jobs.append((source, combined))
-        return jobs
+        return list(dict.fromkeys(jobs))
+
+    @staticmethod
+    def _adapt_query(source: str, query: str) -> str:
+        """按源能力转换组合检索式：布尔源原样，其余降级为自由文本。"""
+        if source in BOOLEAN_SOURCES or " AND " not in query.upper():
+            return query
+        spaced = re.sub(r"\s+AND\s+", " ", query, flags=re.IGNORECASE).strip()
+        # OpenAlex / Semantic Scholar 支持引号短语检索，保留引号提高精度
+        if source in {"openalex", "semantic_scholar"}:
+            return spaced
+        return spaced.replace('"', "").strip()

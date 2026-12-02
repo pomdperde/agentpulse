@@ -26,7 +26,7 @@ from agentpulse.infra.metrics import (
     load_overrides,
     quality_for,
 )
-from agentpulse.core.models import Analysis, Critique, Paper, Plan, RunMeta, Synthesis, Theme
+from agentpulse.core.models import Analysis, Concept, Critique, Paper, Plan, RunMeta, Synthesis, Theme
 from agentpulse.pipeline import html_report
 from agentpulse.pipeline.agents.analyst import AnalystAgent
 from agentpulse.pipeline.orchestrator import ALL_SOURCES, Pipeline
@@ -107,6 +107,23 @@ class PlannerTest(unittest.TestCase):
     def test_english_topic_expands(self):
         plan = asyncio.run(_agent().run("agent memory"))
         self.assertTrue(any("agent memory" in q.lower() for q in plan.queries))
+
+    def test_user_example_speculative_sampling_with_opd(self):
+        # 用户真实表达：“投机采样和OPD结合”要拆成两个必须概念并组合检索
+        plan = asyncio.run(_agent().run("投机采样和OPD结合"))
+        self.assertGreaterEqual(len(plan.concepts), 2)
+        joined = " ".join(plan.queries).lower()
+        self.assertIn("speculative sampling", joined)
+        self.assertIn("opd", joined)
+
+    def test_multi_concept_topic_builds_concepts_and_combined_query(self):
+        # “A 和 B 结合”属于多概念需求：两个概念都要覆盖，并生成 AND 组合检索式
+        plan = asyncio.run(_agent().run("多智能体协作和工具调用"))
+        self.assertGreaterEqual(len(plan.concepts), 2)
+        joined = " ".join(plan.queries).lower()
+        self.assertIn("multi-agent", joined)
+        self.assertIn("tool use", joined)
+        self.assertTrue(any(" and " in query.lower() for query in plan.queries))
 
     def test_math_topic_maps_to_theorem_proving(self):
         plan = asyncio.run(_agent().run("定理证明 Agent"))
@@ -527,6 +544,72 @@ class ScoringTest(unittest.TestCase):
         )
         self.assertEqual(result[0].uid, new.uid)
 
+    def test_rank_prefers_paper_covering_all_concepts(self):
+        # 多概念需求：同时命中两个概念的旧论文应排在只命中一个新论文之前
+        both = _paper("arxiv:2401.00010", "Speculative Sampling meets OPD", "2024-01-01")
+        one = _paper("arxiv:2401.00011", "Speculative Sampling Acceleration", "2026-11-01", 500)
+        concepts = [
+            Concept(name="投机采样", terms=["speculative sampling"]),
+            Concept(name="OPD", terms=["OPD"]),
+        ]
+        result = rank(
+            [one, both],
+            topic="speculative sampling and OPD",
+            subthemes=[],
+            queries=[],
+            today=date(2026, 11, 13),
+            limit=2,
+            concepts=concepts,
+        )
+        self.assertEqual(result[0].uid, both.uid)
+        self.assertEqual(result[0].score_detail.get("concepts"), 2.0)
+
+    def test_rank_does_not_count_single_word_as_concept_hit(self):
+        # 只出现 sampling 而没有完整短语 speculative sampling，不应算命中该概念
+        paper = _paper("arxiv:2401.00014", "Speculative Approaches", "2026-11-01")
+        paper.abstract = "We study sampling efficiency."
+        concepts = [Concept(name="投机采样", terms=["speculative sampling"])]
+        result = rank(
+            [paper],
+            topic="",
+            subthemes=[],
+            queries=[],
+            today=date(2026, 11, 13),
+            limit=1,
+            concepts=concepts,
+        )
+        self.assertEqual(result[0].score_detail.get("concepts"), 0.0)
+
+    def test_parse_concepts_filters_generic_terms(self):
+        concepts = _agent()._parse_concepts(
+            [{"name": "投机采样", "terms": ["paper", "method", "speculative sampling"]}]
+        )
+        self.assertEqual(len(concepts), 1)
+        self.assertEqual(concepts[0].terms, ["speculative sampling"])
+
+    def test_rank_drops_excluded_terms(self):
+        keep = _paper("arxiv:2401.00012", "Speculative Sampling", "2026-11-01")
+        drop = _paper("arxiv:2401.00013", "Speculative Sampling for Vision", "2026-11-01")
+        drop.abstract = "A vision paper."
+        result = rank(
+            [drop, keep],
+            topic="speculative sampling",
+            subthemes=[],
+            queries=[],
+            today=date(2026, 11, 13),
+            limit=2,
+            exclude=["vision"],
+        )
+        self.assertEqual([paper.uid for paper in result], [keep.uid])
+
+    def test_arxiv_query_wraps_each_and_term(self):
+        from agentpulse.infra.sources import _arxiv_query
+
+        self.assertEqual(
+            _arxiv_query('"speculative sampling" AND OPD'),
+            'all:"speculative sampling" AND all:"OPD"',
+        )
+
     def test_batch_quartiles_split_into_four_groups(self):
         metrics = [
             VenueMetric(name=str(value), impact_factor=float(value))
@@ -867,6 +950,35 @@ class PipelineTest(unittest.IsolatedAsyncioTestCase):
         jobs = pipeline._build_jobs(["q1"], "topic", ["crossref", "arxiv"], venue="Nature")
         self.assertIn(("crossref", "topic Nature"), jobs)
         self.assertNotIn(("arxiv", "topic Nature"), jobs)
+
+    def test_build_jobs_covers_all_queries_not_just_first_two(self):
+        pipeline = Pipeline(Settings(chat_api_key=""), Path("."), no_llm=True, offline=True)
+        queries = [f"q{index}" for index in range(1, 7)]
+        jobs = pipeline._build_jobs(queries, "topic", ["openreview", "crossref"])
+        self.assertEqual({query for _, query in jobs}, set(queries))
+
+    def test_build_jobs_degrades_boolean_query_for_free_text_sources(self):
+        pipeline = Pipeline(Settings(chat_api_key=""), Path("."), no_llm=True, offline=True)
+        combined = '"speculative sampling" AND OPD'
+        jobs = pipeline._build_jobs([combined], "topic", ["openalex", "arxiv"])
+        # OpenAlex 支持引号短语，保留引号；arXiv 保持 AND 布尔语法
+        self.assertIn(("openalex", '"speculative sampling" OPD'), jobs)
+        self.assertIn(("arxiv", combined), jobs)
+
+    def test_build_jobs_pins_combined_query_to_every_source(self):
+        pipeline = Pipeline(Settings(chat_api_key=""), Path("."), no_llm=True, offline=True)
+        combined = '"speculative sampling" AND OPD'
+        queries = [combined] + [f"q{index}" for index in range(1, 6)]
+        jobs = pipeline._build_jobs(queries, "topic", ["arxiv", "openalex", "openreview"])
+        self.assertIn(combined, [query for source, query in jobs if source == "arxiv"])
+        self.assertIn(
+            '"speculative sampling" OPD',
+            [query for source, query in jobs if source == "openalex"],
+        )
+        self.assertIn(
+            "speculative sampling OPD",
+            [query for source, query in jobs if source == "openreview"],
+        )
 
     async def test_multiple_topics_merge_into_one_report(self):
         settings = Settings(chat_api_key="")

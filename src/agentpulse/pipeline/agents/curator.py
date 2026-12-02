@@ -29,6 +29,8 @@ class CuratorAgent(Agent):
             date.today(),
             max_papers,
             metrics=metrics,
+            concepts=plan.concepts,
+            exclude=plan.exclude,
         )
         self.log(fetched=len(papers), unique=len(unique), kept=len(kept), metrics=len(metrics or {}))
         return kept

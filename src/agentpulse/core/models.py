@@ -29,6 +29,13 @@ class Paper(BaseModel):
     score_detail: dict[str, float] = Field(default_factory=dict)
 
 
+class Concept(BaseModel):
+    """检索需求中的一个必须概念：name 为人类可读标签，terms 为英文同义词/别名。"""
+
+    name: str = ""
+    terms: list[str] = Field(default_factory=list)
+
+
 class Plan(BaseModel):
     """Planner 的产出：检索意图的结构化视图。"""
 
@@ -36,6 +43,9 @@ class Plan(BaseModel):
     subthemes: list[str] = Field(default_factory=list)
     queries: list[str] = Field(default_factory=list)
     notes: str = ""
+    # 多概念检索：concepts 中每个概念都应被命中，用于组合检索与排序加权
+    concepts: list[Concept] = Field(default_factory=list)
+    exclude: list[str] = Field(default_factory=list)
 
 
 class Analysis(BaseModel):

@@ -44,7 +44,7 @@ REPORT_ROOT = ROOT / "reports"
 
 
 class RunRequest(BaseModel):
-    topic: str = Field(default="", max_length=80)
+    topic: str = Field(default="", max_length=500)
     topics: list[str] | None = Field(default=None, max_length=5)
     days: int | None = Field(default=None, ge=1, le=3650)
     max_papers: int | None = Field(default=None, ge=1, le=200)

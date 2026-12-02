@@ -235,7 +235,13 @@ def build_passages(run_dir: Path) -> list[Passage]:
         title = str(paper.get("title") or "")
         if not uid or not title:
             continue
-        abstract = str(paper.get("abstract") or "")
+        analysis = by_uid.get(uid)
+        # 优先使用 analyst 生成的中文摘要，没有则回退到 candidates.json 的英文原文
+        abstract_zh = str((analysis or {}).get("abstract_zh") or "").strip() if analysis else ""
+        if abstract_zh:
+            abstract = abstract_zh
+        else:
+            abstract = str(paper.get("abstract") or "")
         venue = str(paper.get("venue") or "")
         head = f"标题：{title}｜来源：{venue or '未知'}｜发表：{paper.get('published') or '未知'}"
         body = abstract[:MAX_PASSAGE_CHARS] if abstract else "（无摘要）"
@@ -243,7 +249,6 @@ def build_passages(run_dir: Path) -> list[Passage]:
             Passage(key=f"p{index}", title=title, kind="摘要", text=f"{head}\n{body}", uids=[uid])
         )
 
-        analysis = by_uid.get(uid)
         if analysis:
             fields = [
                 ("问题", analysis.get("problem")),

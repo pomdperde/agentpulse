@@ -1,10 +1,10 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AgentPulse · 多智能体论文雷达</title>
-<link rel="stylesheet" href="/assets/styles.css?v=23">
+<link rel="stylesheet" href="/assets/styles.css?v=25">
 </head>
 <body>
 <header class="topbar">
@@ -61,6 +61,12 @@
           <option value="">全部三级学科</option>
         </select>
       </div>
+    </div>
+
+    <div class="field">
+      <span>检索需求 <em class="tag">自然语言，优先使用</em></span>
+      <textarea id="brief" rows="3" maxlength="500" placeholder="例如：帮我找把投机采样（speculative sampling）和 OPD 结合使用的论文，优先最近一年的方法类工作"></textarea>
+      <small class="hint">可描述多个必须同时满足的概念与排除条件，系统会拆成概念并做组合检索；留空则使用下方主题框</small>
     </div>
 
     <div class="field">
@@ -504,9 +510,9 @@
   </div>
 </div>
 
-<script src="/assets/app.js?v=23"></script>
-<script src="/assets/settings.js?v=23"></script>
-<script src="/assets/user_settings.js?v=23"></script>
-<script src="/assets/ops.js?v=23"></script>
+<script src="/assets/app.js?v=25"></script>
+<script src="/assets/settings.js?v=25"></script>
+<script src="/assets/user_settings.js?v=25"></script>
+<script src="/assets/ops.js?v=25"></script>
 </body>
 </html>

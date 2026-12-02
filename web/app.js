@@ -229,6 +229,8 @@ function topicInputs() {
 }
 
 function parseTopics() {
+  const brief = $("#brief") ? $("#brief").value.trim() : "";
+  if (brief) return [brief];
   return [...new Set(
     topicInputs().map((input) => input.value.trim()).filter(Boolean)
   )];
@@ -263,12 +265,14 @@ async function loadFieldTopics(autoSwitch) {
       btn.textContent = topic;
       btn.addEventListener("click", () => {
         $("#topic1").value = topic;
+        if ($("#brief")) $("#brief").value = "";
         markActiveChip();
       });
       box.appendChild(btn);
     });
     if (autoSwitch && topics.length) {
       $("#topic1").value = topics[0];
+      if ($("#brief")) $("#brief").value = "";
       appendLog(`范围切换为「${scope}」，主题自动切换为「${topics[0]}」`);
     }
     markActiveChip();
@@ -451,7 +455,7 @@ async function startRun(event) {
   event.preventDefault();
   const topics = parseTopics();
   if (topics.length === 0) {
-    appendLog("请至少填写第 1 个研究主题。", "er");
+    appendLog("请填写检索需求或第 1 个研究主题。", "er");
     return;
   }
   const topic = topics.join(" / ");
